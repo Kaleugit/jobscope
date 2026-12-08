@@ -123,6 +123,15 @@ a:hover {
   background: var(--bg);
   z-index: 20;
 }
+.user-menu-spend {
+  margin: 0 0 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
 .user-menu-list a,
 .user-menu-list .ghost-btn {
   padding: 4px 0;

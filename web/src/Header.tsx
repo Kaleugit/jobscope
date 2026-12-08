@@ -1,4 +1,4 @@
-import type { Session } from "./api";
+import type { AiStatus, Session } from "./api";
 import { useEffect, useRef, useState } from "react";
 import { DEV_ROUTE, type Route } from "./useRoute";
 
@@ -15,11 +15,13 @@ export function Header({
   session,
   onSignOut,
   onHelp,
+  ai,
 }: {
   route: Route;
   session: Session;
   onSignOut: () => void;
   onHelp: () => void;
+  ai: AiStatus | null;
 }) {
   return (
     <header className="site-header">
@@ -43,7 +45,7 @@ export function Header({
       </nav>
 
       <div className="header-meta">
-        <UserMenu route={route} session={session} onSignOut={onSignOut} onHelp={onHelp} />
+        <UserMenu route={route} session={session} onSignOut={onSignOut} onHelp={onHelp} ai={ai} />
       </div>
     </header>
   );
@@ -58,11 +60,13 @@ function UserMenu({
   session,
   onSignOut,
   onHelp,
+  ai,
 }: {
   route: Route;
   session: Session;
   onSignOut: () => void;
   onHelp: () => void;
+  ai: AiStatus | null;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -101,6 +105,13 @@ function UserMenu({
       </button>
       {open && (
         <div className="user-menu-list" role="menu">
+          {/* What this account has spent on the AI; the demo never spends. */}
+          {ai && !ai.demo && (
+            <p className="user-menu-spend">
+              ai spent so far: US$ {ai.spentUsd.toFixed(2)}
+              {ai.budgetUsd === null ? "" : ` of ${ai.budgetUsd.toFixed(2)}`}
+            </p>
+          )}
           {session.isMaster === true && (
             <a
               role="menuitem"

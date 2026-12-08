@@ -311,6 +311,7 @@ export default function App() {
         session={session}
         onSignOut={signOut}
         onHelp={() => setShowTour(true)}
+        ai={ai}
       />
 
       {showTour && (
