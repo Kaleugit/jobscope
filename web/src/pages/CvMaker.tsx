@@ -333,16 +333,24 @@ function ExtraText({ extra, limit }: { extra: Extra; limit?: number }) {
   return (
     <>
       <pre className="extra-text">{text}</pre>
-      <div className="app-actions">
+      <div className="extra-actions">
+        <CopyButton text={text} label="[copy]" />
         {limit && (
           <span className={`block-note${text.length > limit ? " status-failed" : ""}`}>
             {text.length}/{limit} characters
           </span>
         )}
-        <CopyButton text={text} label="[copy]" />
       </div>
     </>
   );
+}
+
+/** What the closed drawer says about a text. */
+function extraState(extra: Extra | undefined): string {
+  if (!extra) return "not written";
+  if (extra.status === "pending") return "writing...";
+  if (extra.status === "failed") return "failed";
+  return "written";
 }
 
 function MessagesBlock({
@@ -360,17 +368,19 @@ function MessagesBlock({
       <p className="block-note">
         no reply after 3 business days: one short follow-up, on a weekday, during their working hours.
       </p>
-      <div className="cv-list">
+      <div className="extra-list">
         {MESSAGES.map((m) => {
           const extra = extras.find((e) => e.kind === m.kind);
           return (
-            <div key={m.kind} className="cv-result">
-              <div className="profile-file">
-                <span className="file-name">
-                  {m.label}
-                  <span className="match-detail"> · {m.note}</span>
-                </span>
-                <div className="app-actions">
+            <details key={m.kind} className="skills-drawer extra-drawer">
+              <summary>
+                <span className="drawer-marker" aria-hidden="true" />
+                {m.label}
+                <span className="match-detail"> · {extraState(extra)}</span>
+              </summary>
+              <div className="cv-result extra-body">
+                <div className="extra-head">
+                  <span className="block-note">{m.note}</span>
                   <button
                     type="button"
                     className="ghost-btn"
@@ -381,9 +391,9 @@ function MessagesBlock({
                     {extra ? "[rewrite]" : "[write]"}
                   </button>
                 </div>
+                {extra && <ExtraText extra={extra} limit={m.limit} />}
               </div>
-              {extra && <ExtraText extra={extra} limit={m.limit} />}
-            </div>
+            </details>
           );
         })}
       </div>
@@ -416,52 +426,63 @@ function QuestionsBlock({
 
   return (
     <section className="block">
-      <h2 className="block-label">{"//questions"}</h2>
-      <p className="block-note">
-        paste a form question. the answer uses only your resume; what is missing comes in [brackets].
-      </p>
-      <div className="form">
-        <div className="field">
-          <label htmlFor="form-question">question</label>
-          <textarea
-            id="form-question"
-            rows={3}
-            value={question}
-            maxLength={2000}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="e.g. why do you want to work here? / how many years with react?"
-          />
-        </div>
-        <div>
-          <button type="button" className="boxed-btn" onClick={ask} disabled={sending || !question.trim()}>
-            {sending ? (
-              <>
-                sending
-                <Dots />
-              </>
-            ) : (
-              "answer"
-            )}
-          </button>
-        </div>
-      </div>
-      {answers.length > 0 && (
-        <div className="cv-list">
-          {answers.map((a) => (
-            <div key={a.id} className="cv-result">
-              <div className="profile-file">
-                <span className="file-name extra-question">{a.question}</span>
-                <div className="app-actions">
-                  <button type="button" className="ghost-btn" onClick={() => onDelete(a.id)} aria-label="delete this answer">
-                    [x]
-                  </button>
-                </div>
-              </div>
-              <ExtraText extra={a} />
+      <details className="skills-drawer extra-drawer">
+        <summary>
+          <span className="drawer-marker" aria-hidden="true" />
+          form questions
+          <span className="match-detail">
+            {" · "}
+            {answers.length === 0 ? "none yet" : `${answers.length} answered`}
+          </span>
+        </summary>
+        <div className="extra-body">
+          <p className="block-note">
+            paste a form question. the answer uses only your resume; what is missing comes in [brackets].
+          </p>
+          <div className="form">
+            <div className="field">
+              <label htmlFor="form-question">question</label>
+              <textarea
+                id="form-question"
+                rows={3}
+                value={question}
+                maxLength={2000}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder="e.g. why do you want to work here? / how many years with react?"
+              />
             </div>
-          ))}
+            <div>
+              <button type="button" className="boxed-btn" onClick={ask} disabled={sending || !question.trim()}>
+                {sending ? (
+                  <>
+                    sending
+                    <Dots />
+                  </>
+                ) : (
+                  "answer"
+                )}
+              </button>
+            </div>
+          </div>
+          {answers.length > 0 && (
+            <div className="cv-list">
+              {answers.map((a) => (
+                <div key={a.id} className="cv-result">
+                  <div className="profile-file">
+                    <span className="file-name extra-question">{a.question}</span>
+                    <div className="app-actions">
+                      <button type="button" className="ghost-btn" onClick={() => onDelete(a.id)} aria-label="delete this answer">
+                        [x]
+                      </button>
+                    </div>
+                  </div>
+                  <ExtraText extra={a} />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </details>
     </section>
   );
 }

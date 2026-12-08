@@ -935,6 +935,36 @@ textarea {
   line-height: 1.6;
 }
 
+/* Under a generated text: [copy] first, at the left, then the count. */
+.extra-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+}
+.extra-actions .block-note {
+  margin: 0;
+}
+
+/* Each message and the form questions open and close on their own line. */
+.extra-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.extra-body {
+  margin-top: 14px;
+}
+.extra-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.extra-head .block-note {
+  margin: 0;
+}
+
 .extra-question {
   white-space: pre-wrap;
 }
