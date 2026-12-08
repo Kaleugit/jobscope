@@ -9,6 +9,12 @@
   --text: #e8e8e8;
   --muted: #8a8a8a;
   --danger: #f0716b;
+  /* The one accent: what is good, done, or the next thing to press. Used sparingly. */
+  --lime: #c5f82a;
+}
+
+.lime {
+  color: var(--lime);
 }
 
 * {
@@ -71,7 +77,8 @@ a:hover {
 
 .login-tagline {
   margin: 10px 0 0;
-  color: var(--text);
+  color: var(--lime);
+  font-weight: 300;
   font-size: 14px;
   text-align: center;
 }
@@ -256,6 +263,9 @@ a:hover {
 .nav-link.active {
   color: var(--text);
   font-weight: 700;
+}
+.nav-link.active .nav-slash {
+  color: var(--lime);
 }
 
 .header-meta {
@@ -485,10 +495,11 @@ textarea {
 .pipeline-status .cursor {
   display: inline-block;
   margin-left: 6px;
+  color: var(--lime);
 }
 
 .status-done {
-  color: var(--text);
+  color: var(--lime);
 }
 
 .status-failed {
@@ -1072,7 +1083,10 @@ textarea {
   color: var(--muted);
 }
 .disc-score.high {
-  color: var(--text);
+  color: var(--lime);
+}
+.disc-promote {
+  color: var(--lime);
 }
 
 .disc-latam.confirmed {
@@ -1309,4 +1323,9 @@ textarea {
     flex-direction: column;
     gap: 10px;
   }
+}
+
+/* The onboarding step label: which page the step is about. */
+.tour-head .block-label {
+  color: var(--lime);
 }

@@ -38,7 +38,7 @@ export function Header({
             className={`nav-link${r === route ? " active" : ""}`}
             aria-current={r === route ? "page" : undefined}
           >
-            {"//"}
+            <span className="nav-slash">{"//"}</span>
             {label}
           </a>
         ))}
@@ -108,7 +108,7 @@ function UserMenu({
           {/* What this account has spent on the AI; the demo never spends. */}
           {ai && !ai.demo && (
             <p className="user-menu-spend">
-              ai spent so far: US$ {ai.spentUsd.toFixed(2)}
+              ai spent so far: <span className="lime">US$ {ai.spentUsd.toFixed(2)}</span>
               {ai.budgetUsd === null ? "" : ` of ${ai.budgetUsd.toFixed(2)}`}
             </p>
           )}
