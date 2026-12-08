@@ -141,7 +141,7 @@ export async function generateDocs(
   prompt: string,
   feedback?: string,
   sourceFile?: { base64: string; mimeType: string },
-  options: { fetchUrl?: boolean; withLetter?: boolean } = {}
+  options: { fetchUrl?: boolean; withLetter?: boolean; onFetched?: (pages: string[]) => void } = {}
 ): Promise<GeneratedDocs> {
   const content: Anthropic.ContentBlockParam[] = [];
   if (sourceFile) content.push(await fileBlock(sourceFile.base64, sourceFile.mimeType));
@@ -153,7 +153,7 @@ export async function generateDocs(
     output_config: { effort: "low" },
     ...(options.fetchUrl ? { tools: [WEB_FETCH_TOOL] } : {}),
     messages: [{ role: "user", content }],
-  });
+  }, { onFetched: options.onFetched });
   const text = textOf(message);
 
   const match = text.replace(/```(?:json)?/g, "").trim().match(/\{[\s\S]*\}/);
@@ -199,7 +199,7 @@ export async function extractJobInfo(input: {
   // no tool, no failed fetch, a fraction of the tokens.
   const fetchPage = !input.jdText?.trim();
   const prompt = fetchPage
-    ?`${RULES}\n\nJob posting URL (fetch it with the web_fetch tool): ${input.url}`
+    ?`${RULES}\n\nJob posting URL (fetch it with the web_fetch tool; call it with exactly {"url": "<the url>"}): ${input.url}`
     : `${RULES}\n\nJob description:\n${input.jdText!.slice(0, 20_000)}`;
 
   const pages: string[] = [];

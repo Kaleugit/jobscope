@@ -228,6 +228,30 @@ async function saveDocsResult(
 
 const MAX_GENERATION_ATTEMPTS = 3;
 
+/**
+ * A posting read before page texts were kept has none: the first page a
+ * generation fetches is saved on it, so the next one does not fetch again.
+ */
+function keepPageText(pk: string, applicationId: string) {
+  let saved = false;
+  return (pages: string[]) => {
+    const text = pages.join("\n\n").trim();
+    if (saved || !text) return;
+    saved = true;
+    void ddb
+      .send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { pk, sk: `APP#${applicationId}` },
+          UpdateExpression: "SET jdText = :jd",
+          ConditionExpression: "attribute_exists(pk) AND attribute_not_exists(jdText)",
+          ExpressionAttributeValues: { ":jd": text.slice(0, 30_000) },
+        })
+      )
+      .catch(() => undefined);
+  };
+}
+
 /** The uploaded resume, read from S3 to attach to the message; none uploaded: undefined. */
 async function resumeFileOf(profile: Profile | undefined): Promise<{ base64: string; mimeType: string } | undefined> {
   if (!profile?.s3Key) return undefined;
@@ -293,6 +317,7 @@ async function buildDocuments(message: DocsMessage) {
     const candidate = await generateDocs(prompt, feedback, sourceFile, {
       fetchUrl: !app.jdText && Boolean(app.url),
       withLetter,
+      onFetched: keepPageText(pk, message.applicationId),
     });
     const problems: string[] = [];
 
@@ -439,6 +464,7 @@ async function buildExtra(message: ExtraMessage) {
     jobText: app.jdText,
     aboutYou: about?.content,
     resumeFile,
+    onFetched: keepPageText(pk, extra.applicationId),
     coverLetterText: docs?.status === "done" ? docs.coverLetterText : undefined,
   });
   await saveExtra(pk, message.sk, { status: "done", text });
@@ -495,7 +521,11 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
       const reason = rejected ? KEY_EXPIRED_MESSAGE : (error as Error).message;
       // Report as batch failure so SQS retries; after maxReceiveCount the
       // message lands in the DLQ and we mark the item as failed.
-      if (lastAttempt || rejected || capped) {
+      // A resume or a text is never retried behind the person's back: the
+      // retry waits 6 minutes on the queue and pays again. It fails now, with
+      // the reason on the page, and the person presses regenerate.
+      const generated = message.kind === "docs" || message.kind === "extra";
+      if (lastAttempt || rejected || capped || generated) {
         if (message.kind === "resume") {
           await saveProfileResult(userPk(message.workspace), {}, "failed");
         } else if (message.kind === "extra") {

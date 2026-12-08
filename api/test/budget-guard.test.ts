@@ -19,11 +19,13 @@ vi.mock("../src/lib/access", () => ({
 vi.mock("@anthropic-ai/sdk", () => {
   class Anthropic {
     messages = {
-      create: vi.fn(async () => {
-        state.calls++;
-        // 1M input tokens at Haiku prices: US$ 0.10 a call.
-        return { model: "claude-haiku-5-5", content: [], stop_reason: "end_turn", usage: { input_tokens: 1_000_000, output_tokens: 0 } };
-      }),
+      stream: vi.fn(() => ({
+        finalMessage: async () => {
+          state.calls++;
+          // 1M input tokens at Haiku prices: US$ 0.10 a call.
+          return { model: "claude-haiku-5-5", content: [], stop_reason: "end_turn", usage: { input_tokens: 1_000_000, output_tokens: 0 } };
+        },
+      })),
     };
   }
   return { default: Anthropic };

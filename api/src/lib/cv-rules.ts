@@ -247,7 +247,7 @@ export function buildGenerationPrompt(input: {
     input.jobText
       ? `POSTING TEXT (the full requirements, the recruiter name and the tone are here):\n${input.jobText.slice(0, 20_000)}`
       : input.jobUrl
-        ? `POSTING URL (fetch it with the web_fetch tool for the full requirements, the recruiter name and the tone): ${input.jobUrl}`
+        ? `POSTING URL (fetch it with the web_fetch tool, call it with exactly {"url": "<the url>"}, for the full requirements, the recruiter name and the tone): ${input.jobUrl}`
         : "",
     `SKILLS ALREADY EXTRACTED FROM THE POSTING: ${input.requiredSkills.join(", ")}`,
     profileSource(input.hasResume, input.aboutYou),

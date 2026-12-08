@@ -68,7 +68,9 @@ export async function createMessage(params: Anthropic.MessageCreateParamsNonStre
     const allowed = await allowance(payer);
     if (allowed.exhausted) throw new BudgetExhausted(budgetMessage(allowed.budgetUsd ?? 0));
   }
-  const message = await claude().messages.create(params);
+  // Streamed: the SDK refuses a non-streamed request whose max_tokens could
+  // run past 10 minutes (about 21k tokens), and a resume needs more room.
+  const message = await claude().messages.stream(params).finalMessage();
   if (payer) await addSpend(payer.workspace, costUsd(MODEL, message.usage));
   return message;
 }

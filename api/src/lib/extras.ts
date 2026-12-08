@@ -53,6 +53,8 @@ export interface ExtraInput {
   aboutYou?: string;
   /** The uploaded resume, attached when there is one. */
   resumeFile?: { base64: string; mimeType: string };
+  /** Gets the posting page when it had to be fetched, to keep it on the application. */
+  onFetched?: (pages: string[]) => void;
   /** The cover letter already generated for this job, to stay consistent with it. */
   coverLetterText?: string;
 }
@@ -69,7 +71,7 @@ export function buildExtraPrompt(input: ExtraInput): string {
     input.jobText
       ? `POSTING TEXT:\n${input.jobText.slice(0, 15_000)}`
       : input.jobUrl
-        ? `POSTING URL (fetch it with the web_fetch tool if you need the details): ${input.jobUrl}`
+        ? `POSTING URL (fetch it with the web_fetch tool if you need the details; call it with exactly {"url": "<the url>"}): ${input.jobUrl}`
         : "",
     `SKILLS THE POSTING ASKS FOR: ${input.skills.join(", ")}`,
     input.coverLetterText ? `COVER LETTER ALREADY WRITTEN FOR THIS JOB (stay consistent with it):\n${input.coverLetterText}` : "",
@@ -106,7 +108,7 @@ export async function generateExtra(input: ExtraInput): Promise<string> {
       output_config: { effort: "low" },
       ...(!input.jobText && input.jobUrl ? { tools: [WEB_FETCH_TOOL] } : {}),
       messages,
-    });
+    }, { onFetched: input.onFetched });
   const first: Anthropic.MessageParam[] = [{ role: "user", content }];
   const draft = cleanExtra(textOf(await ask(first)));
   // Dashes, AI phrases and the note's length are checked in code. Any problem

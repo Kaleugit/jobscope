@@ -205,7 +205,7 @@ function DocsResult({
 
       {entry.status === "pending" && (
         <p className="pipeline-status">
-          {"> reading the posting, selecting from your profile, writing"}
+          {"> reading the posting, selecting from your profile, writing. this takes 1 to 3 minutes."}
           <span className="cursor">█</span>
         </p>
       )}
