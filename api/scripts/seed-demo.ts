@@ -3,7 +3,11 @@
 // Everything here is fictional: the candidate, the companies and the links.
 //
 // Replaces only the demo workspace's own items (applications, resume profile,
-// documents, texts); nothing else in the table is touched. Safe to re-run.
+// documents, texts, discovery sample jobs, run and settings); nothing else in
+// the table is touched. Safe to re-run.
+//
+// The discovery jobs live in the demo's own partition (DEMOJOB#), not among the
+// shared DISC# jobs: no one else sees them and no run ever scores them.
 //
 //   TABLE_NAME=<table> npx tsx api/scripts/seed-demo.ts            # writes
 //   TABLE_NAME=<table> npx tsx api/scripts/seed-demo.ts --dry-run  # only prints
@@ -13,9 +17,12 @@ import { DEMO_USERNAME } from "../src/lib/access";
 import { accountPk, ACCOUNT_SK, type Account } from "../src/lib/auth";
 import { compose } from "../src/lib/cv-template";
 import { ddb, PROFILE_SK, TABLE_NAME, userPk } from "../src/lib/db";
+import { USER_SETTINGS_SK, userRunSk, type ContractType, type LatamBucket, type LlmStatus } from "../src/discovery/model";
+import { DEMO_JOB_PREFIX } from "../src/discovery/routes";
 
 const DRY_RUN = process.argv.includes("--dry-run");
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const hour = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
 
 const APPS = [
   {
@@ -164,6 +171,167 @@ sam.rivera@example.com · +55 41 90000-0000`,
   },
 ];
 
+// Discovery sample: how scored jobs, the latam verdicts and the review tab look.
+interface DemoJob {
+  key: string;
+  company: string;
+  title: string;
+  location: string;
+  source: string;
+  hoursAgo: number;
+  bucket: LatamBucket;
+  decidedBy: "rule" | "llm";
+  evidence?: string;
+  contract: ContractType;
+  timezone?: string;
+  salary?: string;
+  score?: number;
+  reason?: string;
+  llmStatus: LlmStatus;
+  reviewReason?: string;
+  localMarket?: boolean;
+  /** Already sent to the wishlist: the application it became. */
+  applicationId?: string;
+  tags: string[];
+  description: string;
+}
+
+const DEMO_JOBS: DemoJob[] = [
+  {
+    key: "demo-quillstack-fullstack-ai",
+    company: "Quillstack",
+    title: "Senior Full-Stack Engineer, AI Products",
+    location: "Remote, Latin America",
+    source: "himalayas",
+    hoursAgo: 5,
+    bucket: "confirmed",
+    decidedBy: "rule",
+    evidence: "open to candidates in Latin America",
+    contract: "contractor",
+    timezone: "overlap 4h with US Eastern",
+    salary: "US$ 5,000–6,500/month",
+    score: 91,
+    reason: "LLM features on TypeScript and AWS serverless, the core of the profile. Asks for evaluation work, which the resume shows.",
+    llmStatus: "done",
+    tags: ["typescript", "react", "aws", "llm"],
+    description: "Quillstack builds writing tools for legal teams. You will ship LLM features end to end: prompt design, evaluation sets and the React screens around them. Stack: TypeScript, Node.js, AWS Lambda, DynamoDB. We hire as contractors and are open to candidates in Latin America.",
+  },
+  {
+    key: "demo-harborline-backend",
+    company: "Harborline",
+    title: "Backend Engineer (Node.js)",
+    location: "Remote — Americas",
+    source: "greenhouse:harborline",
+    hoursAgo: 20,
+    bucket: "confirmed",
+    decidedBy: "llm",
+    evidence: "we hire across the Americas, including Brazil, through our EOR partner",
+    contract: "eor",
+    timezone: "UTC-3 to UTC-8",
+    score: 84,
+    reason: "Node.js APIs on AWS with PostgreSQL match the profile well. Less frontend than the person's usual work.",
+    llmStatus: "done",
+    tags: ["node.js", "postgresql", "aws"],
+    description: "Harborline moves freight documents between ports and carriers. The backend team owns our public API and the event pipeline behind it (Node.js, PostgreSQL, SQS). We hire across the Americas, including Brazil, through our EOR partner.",
+  },
+  {
+    key: "demo-tidepool-data-engineer",
+    company: "Tidepool Analytics",
+    title: "Data Engineer",
+    location: "Remote (LATAM)",
+    source: "remotive",
+    hoursAgo: 30,
+    bucket: "confirmed",
+    decidedBy: "rule",
+    evidence: "Remote (LATAM)",
+    contract: "contractor",
+    score: 76,
+    reason: "Python and SQL pipelines fit; Airflow and dbt are not on the resume yet.",
+    llmStatus: "done",
+    applicationId: "demo-tidepool",
+    tags: ["python", "sql", "airflow", "dbt"],
+    description: "Tidepool Analytics builds dashboards for ocean research groups. You will own ingestion pipelines in Python, model data with dbt and schedule it with Airflow. Remote (LATAM), contractor.",
+  },
+  {
+    key: "demo-mosaic-frontend",
+    company: "Mosaic Learning",
+    title: "Frontend Engineer, React",
+    location: "Worldwide",
+    source: "remoteok",
+    hoursAgo: 52,
+    bucket: "likely",
+    decidedBy: "llm",
+    evidence: "we are a fully distributed team and hire worldwide",
+    contract: "contractor",
+    salary: "US$ 60k–80k/year",
+    score: 72,
+    reason: "React and TypeScript match, but the role is frontend only and the profile leans full-stack.",
+    llmStatus: "done",
+    tags: ["react", "typescript", "accessibility"],
+    description: "Mosaic Learning makes reading apps for schools. We are a fully distributed team and hire worldwide. You will build accessible React components and work with our designers on a new reader.",
+  },
+  {
+    key: "demo-cabral-platform",
+    company: "Cabral Seguros",
+    title: "Desenvolvedor(a) Full-Stack Pleno",
+    location: "Remoto, Brasil",
+    source: "ycombinator",
+    hoursAgo: 72,
+    bucket: "confirmed",
+    decidedBy: "rule",
+    evidence: "Remoto, Brasil",
+    contract: "full_time_local",
+    salary: "R$ 12.000/mês",
+    score: 68,
+    reason: "Full-stack TypeScript with AWS fits; a Brazilian company paying in BRL, so it is local market.",
+    llmStatus: "done",
+    localMarket: true,
+    tags: ["typescript", "react", "aws"],
+    description: "A Cabral Seguros digitaliza seguros para pequenas empresas. Procuramos pessoa desenvolvedora full-stack (TypeScript, React, AWS) para o time de cotação. Remoto, Brasil, CLT.",
+  },
+  {
+    key: "demo-vantage-ml-platform",
+    company: "Vantage Grid",
+    title: "Software Engineer, ML Platform",
+    location: "Remote (US, Canada, LATAM)",
+    source: "ashby:vantagegrid",
+    hoursAgo: 120,
+    bucket: "confirmed",
+    decidedBy: "rule",
+    evidence: "Remote (US, Canada, LATAM)",
+    contract: "contractor",
+    timezone: "US Pacific mornings",
+    score: 64,
+    reason: "Platform work in Python and AWS is close, but it centers on model training infrastructure the resume does not show.",
+    llmStatus: "done",
+    tags: ["python", "aws", "kubernetes", "ml"],
+    description: "Vantage Grid forecasts energy demand for utilities. The ML platform team runs training and serving on Kubernetes and AWS. Remote (US, Canada, LATAM).",
+  },
+  {
+    key: "demo-northstar-integrations",
+    company: "Northstar Clinics",
+    title: "Integrations Engineer",
+    location: "Remote",
+    source: "4dayweek",
+    hoursAgo: 40,
+    bucket: "likely",
+    decidedBy: "llm",
+    contract: "unknown",
+    llmStatus: "review",
+    reviewReason: "the latam quote the llm gave was not found in the posting. open it and decide.",
+    tags: ["node.js", "hl7", "fhir"],
+    description: "Northstar Clinics connects scheduling systems across clinics. You will build HL7 and FHIR integrations in Node.js. Four-day week, remote.",
+  },
+];
+
+const DEMO_SETTINGS = {
+  minScore: 60,
+  ownerYears: 3,
+  alertThreshold: 80,
+  adherenceProfile:
+    "Full-stack developer, three years. TypeScript, React, Node.js on AWS serverless (Lambda, DynamoDB). Builds LLM features with validation in code and evaluation sets. Wants remote contractor work for international companies, open to Brazil.",
+};
+
 async function demoWorkspace(): Promise<string> {
   const account = (await ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk: accountPk(DEMO_USERNAME), sk: ACCOUNT_SK } })))
     .Item as Account | undefined;
@@ -190,7 +358,7 @@ async function main() {
   const existing = (await ddb.send(new QueryCommand({ TableName: TABLE_NAME, KeyConditionExpression: "pk = :pk", ExpressionAttributeValues: { ":pk": pk } })))
     .Items ?? [];
   const stale = existing
-    .filter((i) => /^(APP#|DOCS#|EXTRA#|PROFILE$)/.test(String(i.sk)))
+    .filter((i) => /^(APP#|DOCS#|EXTRA#|DEMOJOB#|DRUN#|DSETTINGS$|PROFILE$)/.test(String(i.sk)))
     .map((i) => ({ pk, sk: String(i.sk) }));
 
   const items: Record<string, unknown>[] = [];
@@ -251,6 +419,64 @@ async function main() {
       updatedAt: day(extra.at ?? 3),
     });
   }
+
+  for (const job of DEMO_JOBS) {
+    const promoted = job.applicationId !== undefined;
+    items.push({
+      pk,
+      sk: `${DEMO_JOB_PREFIX}${job.key}`,
+      jobKey: job.key,
+      company: job.company,
+      title: job.title,
+      locationRaw: job.location,
+      tags: job.tags,
+      salary: job.salary,
+      publishedAt: hour(job.hoursAgo),
+      firstSeenAt: hour(job.hoursAgo),
+      lastSeenAt: hour(1),
+      sources: [{ source: job.source, externalId: job.key, url: `https://example.com/jobs/${job.key}` }],
+      hints: [],
+      needsEvaluation: false,
+      areaOk: true,
+      latam: { bucket: job.bucket, decidedBy: job.decidedBy, evidence: job.evidence },
+      experienceBarrier: { blocked: false },
+      localMarket: job.localMarket,
+      contractType: job.contract,
+      timezoneRequirement: job.timezone ?? null,
+      score: job.score,
+      scoreReason: job.reason,
+      llmStatus: job.llmStatus,
+      reviewReason: job.reviewReason,
+      triage: promoted ? "promoted" : "new",
+      triageHistory: promoted ? [{ triage: "promoted", at: day(2) }] : [],
+      applicationId: job.applicationId,
+      description: job.description,
+    });
+  }
+  const runAt = hour(5.2);
+  items.push({
+    pk,
+    sk: userRunSk(runAt),
+    trigger: "manual",
+    startedAt: runAt,
+    finishedAt: hour(5.1),
+    sources: [
+      { source: "himalayas", fetched: 184, errors: 0, durationMs: 4_200 },
+      { source: "remotive", fetched: 96, errors: 0, durationMs: 2_100 },
+      { source: "remoteok", fetched: 140, errors: 0, durationMs: 3_300 },
+      { source: "rebase", fetched: 38, errors: 0, durationMs: 1_800 },
+      { source: "4dayweek", fetched: 22, errors: 0, durationMs: 1_500 },
+      { source: "ycombinator", fetched: 61, errors: 1, errorMessages: ["one job page timed out"], durationMs: 9_700 },
+      { source: "greenhouse:harborline", fetched: 12, errors: 0, durationMs: 900 },
+      { source: "ashby:vantagegrid", fetched: 9, errors: 0, durationMs: 700 },
+    ],
+    newJobs: DEMO_JOBS.length,
+    llmCalls: 1,
+    alertsSent: 0,
+    costUsd: 0.003,
+    evaluation: { evaluated: 41, discardedByRules: 33, scored: 6, review: 1, discardedByLlm: 1, belowMinimum: 0, pending: 0 },
+  });
+  items.push({ pk, sk: USER_SETTINGS_SK, ...DEMO_SETTINGS, updatedAt: day(3) });
 
   console.log(`demo workspace ${workspace}: replacing ${stale.length} items with ${items.length}`);
   if (DRY_RUN) return console.log("dry run: nothing written");

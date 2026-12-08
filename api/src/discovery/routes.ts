@@ -80,8 +80,28 @@ async function applicationStatuses(workspacePk: string): Promise<Map<string, str
   return new Map((result.Items ?? []).map((i) => [String(i.id), String(i.status)]));
 }
 
-async function listJobs(params: Record<string, string | undefined>, workspacePk: string): Promise<RouteResult> {
+/**
+ * The demo account's sample jobs (api/scripts/seed-demo.ts): fictional, kept in
+ * the demo's own partition so no one else sees them and no run ever scores them.
+ * Each item is the job as the demo sees it, with its description.
+ */
+export const DEMO_JOB_PREFIX = "DEMOJOB#";
+type DemoJob = DiscoveredJob & { description?: string };
+
+async function listDemoJobs(window: JobWindow, workspacePk: string): Promise<RouteResult> {
+  const jobs = await dynamoStore.query<DemoJob>(workspacePk, { skBeginsWith: DEMO_JOB_PREFIX });
+  const statuses = await applicationStatuses(workspacePk);
+  const counts = { main: 0, pending: 0, review: 0, unseen: 0 };
+  const out = jobs.map(({ description: _d, ...job }) => {
+    counts[viewOf(job)]++;
+    return summary(job, job.applicationId ? statuses.get(job.applicationId) : undefined);
+  });
+  return ok({ window, since: windowStart(window).toISOString(), counts, jobs: out });
+}
+
+async function listJobs(params: Record<string, string | undefined>, workspacePk: string, demo: boolean): Promise<RouteResult> {
   const window = (WINDOWS as readonly string[]).includes(params.window ?? "") ? (params.window as JobWindow) : "today";
+  if (demo) return listDemoJobs(window, workspacePk);
   const [jobs, evaluations, statuses] = await Promise.all([
     dynamoStore.recentJobs(windowStart(window)),
     evaluationsOf(dynamoStore, workspacePk),
@@ -102,7 +122,13 @@ async function listJobs(params: Record<string, string | undefined>, workspacePk:
   return ok({ window, since: windowStart(window).toISOString(), counts: { ...counts, unseen }, jobs: out });
 }
 
-async function getJob(key: string, workspacePk: string): Promise<RouteResult> {
+async function getJob(key: string, workspacePk: string, demo: boolean): Promise<RouteResult> {
+  if (demo) {
+    const sample = await dynamoStore.get<DemoJob>(workspacePk, `${DEMO_JOB_PREFIX}${key}`);
+    if (!sample) return bad("not found", 404);
+    const { description, ...job } = sample;
+    return ok({ ...summary(job), description: description ?? "" });
+  }
   const job = await dynamoStore.get<DiscoveredJob>(DISC_JOB_PK, key);
   if (!job) return bad("not found", 404);
   const evaluation = await dynamoStore.get<JobEval>(workspacePk, evalSk(key));
@@ -256,15 +282,17 @@ export async function discoveryRoute(
   query: Record<string, string | undefined>,
   body: Record<string, unknown>,
   workspacePk: string,
-  isOwner: boolean
+  isOwner: boolean,
+  /** The read-only demo account: it lists its own sample jobs, not the shared ones. */
+  demo = false
 ): Promise<RouteResult | undefined> {
   // The ATS company list is shared and the owner's to manage.
   if (routeKey.includes("/discovery/companies") && !isOwner) return bad(`unknown route: ${routeKey}`, 404);
   switch (routeKey) {
     case "GET /discovery/jobs":
-      return listJobs(query, workspacePk);
+      return listJobs(query, workspacePk, demo);
     case "GET /discovery/jobs/{key}":
-      return getJob(path.key ?? "", workspacePk);
+      return getJob(path.key ?? "", workspacePk, demo);
     case "DELETE /discovery/jobs/{key}":
       return discardByOwner(path.key ?? "", workspacePk);
     case "GET /discovery/runs":

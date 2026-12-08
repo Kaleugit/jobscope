@@ -775,7 +775,8 @@ export async function handler(
         event.queryStringParameters ?? {},
         body,
         pk,
-        isMaster(session.username)
+        isMaster(session.username),
+        isDemo(session)
       );
       return routed ? json(routed.status, routed.body) : json(404, { error: `unknown route: ${event.routeKey}` });
     }

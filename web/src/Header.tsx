@@ -1,5 +1,5 @@
 import type { Session } from "./api";
-import type { Route } from "./useRoute";
+import { DEV_ROUTE, type Route } from "./useRoute";
 
 // Header order: discovery right after the dashboard, where jobs come from.
 const NAV: { route: Route; label: string }[] = [
@@ -59,6 +59,16 @@ export function Header({
           [?]
         </button>
         <span className="session-user">{session.username}</span>
+        {/* Account management: only the owner's session carries isMaster. */}
+        {session.isMaster === true && (
+          <a
+            href={`#/${DEV_ROUTE}`}
+            className={route === DEV_ROUTE ? "active" : undefined}
+            aria-current={route === DEV_ROUTE ? "page" : undefined}
+          >
+            [accounts]
+          </a>
+        )}
         <button type="button" className="ghost-btn" onClick={onSignOut}>
           [sign out]
         </button>

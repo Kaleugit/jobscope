@@ -220,7 +220,8 @@ a:hover {
 .header-meta a {
   color: var(--muted);
 }
-.header-meta a:hover {
+.header-meta a:hover,
+.header-meta a.active {
   color: var(--text);
 }
 
