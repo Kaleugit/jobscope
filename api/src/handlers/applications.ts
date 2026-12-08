@@ -629,16 +629,25 @@ async function createAccount(body: Record<string, unknown>) {
 }
 
 async function listAccounts() {
-  const result = await ddb.send(
-    new ScanCommand({
-      TableName: TABLE_NAME,
-      FilterExpression: "sk = :sk",
-      ExpressionAttributeValues: { ":sk": ACCOUNT_SK },
-      ProjectionExpression: "username, #role, note, createdAt, lastLoginAt, workspace, budgetUsd",
-      ExpressionAttributeNames: { "#role": "role" },
-    })
-  );
-  const accounts = (result.Items ?? []) as Account[];
+  // A scan returns at most 1 MB per page and filters after reading: with the
+  // discovery jobs in the same table, accounts sit on later pages. Read them all.
+  const accounts: Account[] = [];
+  let start: Record<string, unknown> | undefined;
+  do {
+    const result = await ddb.send(
+      new ScanCommand({
+        TableName: TABLE_NAME,
+        FilterExpression: "sk = :sk",
+        ExpressionAttributeValues: { ":sk": ACCOUNT_SK },
+        ProjectionExpression: "username, #role, note, createdAt, lastLoginAt, workspace, budgetUsd",
+        ExpressionAttributeNames: { "#role": "role" },
+        ExclusiveStartKey: start,
+      })
+    );
+    accounts.push(...((result.Items ?? []) as Account[]));
+    start = result.LastEvaluatedKey;
+  } while (start);
+  accounts.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
   const spends = await Promise.all(accounts.map((a) => spentUsd(a.workspace)));
   return json(
     200,
