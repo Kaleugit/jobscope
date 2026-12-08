@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import type { AboutYou, Profile, SkillsSummary } from "../api";
-import { Dots } from "../common";
+import { Dots, PageIntro } from "../common";
 
 function SkillRow({
   skill,
@@ -175,6 +175,11 @@ export function Home({
 
   return (
     <>
+      <PageIntro page="dashboard">
+        your resume and about you, read by every page. below, the skills your saved jobs ask for and which ones you
+        lack.
+      </PageIntro>
+
       <section className="block">
         <h2 className="block-label">{"//your resume"}</h2>
         <input
@@ -421,8 +426,8 @@ export function Home({
       {summary && summary.totalApplications === 0 && (
         <section className="block">
           <p className="empty">
-            no applications yet. add the first one in{" "}
-            <a href="#/applications">{"//applications"}</a>.
+            no applications yet. add one in <a href="#/applications">{"//applications"}</a> and this shows the
+            skills they ask for and your match with each.
           </p>
         </section>
       )}
