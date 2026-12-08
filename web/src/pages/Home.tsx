@@ -1,5 +1,5 @@
-import type { ChangeEvent, RefObject } from "react";
-import type { Profile, SkillsSummary } from "../api";
+import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
+import type { AboutYou, Profile, SkillsSummary } from "../api";
 import { Dots } from "../common";
 
 function SkillRow({
@@ -32,6 +32,110 @@ interface HomeProps {
   fileInputRef: RefObject<HTMLInputElement>;
   onResumeChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onResumeDelete: () => void;
+  about: AboutYou | null;
+  onSaveAbout: (content: string, fileName?: string) => Promise<boolean>;
+}
+
+const MAX_ABOUT = 50_000;
+
+/**
+ * "About you": what the resume does not say. Typed here or loaded from a
+ * markdown file; every AI feature reads it with the resume.
+ */
+function AboutBlock({
+  about,
+  resumeSummary,
+  onSave,
+}: {
+  about: AboutYou | null;
+  resumeSummary?: string;
+  onSave: (content: string, fileName?: string) => Promise<boolean>;
+}) {
+  const [text, setText] = useState(about?.content ?? "");
+  const [fileName, setFileName] = useState<string | undefined>(about?.fileName);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // The saved text arrives after the first render (and again after a save).
+  useEffect(() => {
+    setText(about?.content ?? "");
+    setFileName(about?.fileName);
+  }, [about]);
+
+  const dirty = text.trim() !== (about?.content ?? "").trim();
+
+  async function loadFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setText(await file.text());
+    setFileName(file.name);
+    setSaved(false);
+  }
+
+  async function save() {
+    setSaving(true);
+    const ok = await onSave(text, text.trim() ? fileName : undefined);
+    setSaving(false);
+    setSaved(ok);
+  }
+
+  const reads = [resumeSummary?.trim() && `from your resume:\n${resumeSummary.trim()}`, about?.content.trim() && `written by you:\n${about.content.trim()}`]
+    .filter(Boolean)
+    .join("\n\n");
+
+  return (
+    <section className="block">
+      <h2 className="block-label">
+        {"//about you"}
+        <span className="block-count"> (optional)</span>
+      </h2>
+      <p className="block-note">
+        what your resume does not say: contract model, timezone, projects, what not to claim. the ai reads it with
+        your resume, and it wins where they disagree.
+      </p>
+      <input ref={fileRef} type="file" accept=".md,.markdown,.txt" onChange={loadFile} hidden />
+      <div className="field">
+        <textarea
+          aria-label="about you"
+          rows={10}
+          maxLength={MAX_ABOUT}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setSaved(false);
+          }}
+        />
+      </div>
+      <div className="about-actions">
+        <button type="button" className="boxed-btn" onClick={save} disabled={saving || !dirty}>
+          {saving ? (
+            <>
+              saving
+              <Dots />
+            </>
+          ) : (
+            "save"
+          )}
+        </button>
+        <button type="button" className="ghost-btn" onClick={() => fileRef.current?.click()}>
+          [load .md]
+        </button>
+        {fileName && <span className="block-note about-file">[file] {fileName}</span>}
+        {saved && !dirty && <span className="status-done">saved.</span>}
+      </div>
+      {reads && (
+        <details className="skills-drawer about-reads">
+          <summary>
+            <span className="drawer-marker" aria-hidden="true" />
+            what the ai reads about you
+          </summary>
+          <pre className="extra-text">{reads}</pre>
+        </details>
+      )}
+    </section>
+  );
 }
 
 export function Home({
@@ -41,6 +145,8 @@ export function Home({
   fileInputRef,
   onResumeChange,
   onResumeDelete,
+  about,
+  onSaveAbout,
 }: HomeProps) {
   const maxCount = summary?.skills[0]?.count ?? 1;
 
@@ -49,7 +155,8 @@ export function Home({
       <section className="block">
         <h2 className="block-label">{"//your resume"}</h2>
         <p className="block-note">
-          the one place for it: the skill gap and <a href="#/cv-maker">{"//cv-maker"}</a> both read it.
+          the one place for it: the skill gap, <a href="#/discovery">{"//discovery"}</a> and{" "}
+          <a href="#/cv-maker">{"//cv-maker"}</a> all read it.
         </p>
         <input
           ref={fileInputRef}
@@ -153,6 +260,8 @@ export function Home({
           </div>
         )}
       </section>
+
+      <AboutBlock about={about} resumeSummary={profile?.adherence} onSave={onSaveAbout} />
 
       {summary && summary.skills.length > 0 && (
         <section className="block">

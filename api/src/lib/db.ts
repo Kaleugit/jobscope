@@ -49,23 +49,27 @@ export interface Profile {
   updatedAt: string;
 }
 
-/** Each market keeps its own master profile: the LATAM one is contractor and
- *  timezone oriented, the Finnish one carries the visa, language and location
- *  disclosures that market expects. */
+/** The market a resume and a cover letter are written for: LATAM is
+ *  contractor and timezone oriented, Finland carries the visa, language and
+ *  location disclosures that market expects. */
 export const MARKETS = ["latam", "fin"] as const;
 export type Market = (typeof MARKETS)[number];
 
-export const masterSk = (market: Market) => `MASTER#${market}`;
+/**
+ * "About you": what the person writes about themselves next to the resume,
+ * typed or uploaded as markdown. One per workspace. Every AI feature reads it
+ * together with the resume, and it wins where the two disagree.
+ */
+export const ABOUT_SK = "ABOUT";
+export const MAX_ABOUT = 50_000;
 
-/** The single source of truth for generated documents. Nothing outside it may
- *  appear in a resume or a cover letter. */
-export interface MasterProfile {
+export interface AboutYou {
   pk: string;
-  sk: string;
-  market: Market;
-  fileName: string;
+  sk: typeof ABOUT_SK;
   content: string;
-  uploadedAt: string;
+  /** Set when it came from an uploaded file. */
+  fileName?: string;
+  updatedAt: string;
 }
 
 export interface GeneratedDocsItem {

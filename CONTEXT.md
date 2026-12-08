@@ -37,7 +37,7 @@ Quanto um testador pode gastar em chamadas ao Claude, em dólar (US$ 3 por padr�
 _Avoid_: cota, crédito, limite diário
 
 **Área do Dono**:
-O que só a conta mestre enxerga e decide: a página de contas, a lista de empresas ATS (que alimenta a coleta de todos) e o Alerta de Vaga por e-mail.
+O que só a conta mestre enxerga e decide: a página de contas (link `[accounts]` ao lado do nome) e a lista de empresas ATS, que alimenta a coleta de todos.
 _Avoid_: admin, painel admin
 
 ### Filtros
@@ -47,7 +47,7 @@ A conclusão sobre se a vaga aceita candidato morando no Brasil: confirmado, pro
 _Avoid_: status LATAM, elegível
 
 **Mercado Local**:
-Vaga remota de empresa brasileira paga em reais. Aparece no painel com essa marca e passa pelos mesmos filtros, mas nunca dispara Alerta de Vaga. O alvo principal é a vaga internacional.
+Vaga remota de empresa brasileira paga em reais. Aparece no painel com essa marca e passa pelos mesmos filtros. O alvo principal é a vaga internacional.
 _Avoid_: vaga nacional, vaga BR
 
 **Barreira de Experiência**:
@@ -84,10 +84,6 @@ _Avoid_: corte, threshold
 Transformar uma Vaga Descoberta em Candidatura com status wishlist ("quero aplicar"). Não é aplicar: aplicar é mudar a Candidatura para applied. Só vagas promovidas ficam guardadas para sempre; as não decididas somem 30 dias após a publicação.
 _Avoid_: salvar, aplicar
 
-**Alerta de Vaga**:
-E-mail enviado ao dono quando uma coleta encontra vaga nova com Balde LATAM confirmado e Natureza do Trabalho acima do limite. Agrupa as vagas da coleta e nunca repete uma vaga já alertada; o resto fica só no painel.
-_Avoid_: notificação, aviso
-
 **Agência**:
 Empresa de staff augmentation ou nearshore que contrata o dono e o aloca num cliente. Quando a vaga não descreve o trabalho no cliente, a Natureza do Trabalho fica neutra em vez de punida, e a vaga leva essa marca.
 _Avoid_: body shop, consultoria, outsourcing
@@ -95,12 +91,16 @@ _Avoid_: body shop, consultoria, outsourcing
 ### Geração de currículo
 
 **Currículo**:
-O arquivo (pdf, docx ou txt) que a pessoa sobe no dashboard. É o único lugar de upload: o skill gap e o CV Maker leem o mesmo arquivo. O Perfil Detalhado, opcional, não substitui o upload.
+O arquivo (pdf, docx ou txt) que a pessoa sobe no dashboard. É o único lugar de upload: o skill gap, a Discovery e o CV Maker leem o mesmo arquivo.
 _Avoid_: master resume, perfil
 
-**Perfil Detalhado**:
-Markdown opcional, por mercado, com mais do que cabe num currículo (projetos, histórias, o que não pode ser afirmado). Quando existe, o CV Maker escolhe a partir dele em vez do Currículo. No código ainda se chama master profile.
-_Avoid_: segundo currículo
+**About You**:
+Texto opcional da pessoa, no dashboard, logo abaixo do Currículo: o que o currículo não diz (modelo de contrato, fuso, projetos, o que não pode ser afirmado). Escrito ali ou carregado de um .md, um só por conta. Toda função de IA lê o Currículo e o About You juntos, montados na hora (`api/src/lib/about.ts`), e o About You vence onde os dois discordam. Substituiu o Perfil Detalhado do CV Maker (por mercado) e o perfil dos settings da Discovery em 2026-12-08.
+_Avoid_: perfil detalhado, master profile, perfil-mestre
+
+**Perfil**:
+O que a IA lê sobre a pessoa: o Currículo mais o About You. Na Discovery, o resumo do Currículo (gerado no upload) mais o About You; no CV Maker, o arquivo do Currículo anexado mais o About You. O dashboard mostra esse texto em "what the ai reads about you".
+_Avoid_: perfil de aderência
 
 **Texto Curto**:
 Mensagem de LinkedIn (curta ou média), e-mail de candidatura ou resposta a uma pergunta do formulário, escrita no CV Maker para uma Candidatura, a pedido, com a mesma fonte e a mesma voz do currículo.
@@ -111,5 +111,5 @@ Processo no computador do dono que atende Pedidos de Currículo rodando o Claude
 _Avoid_: agente, bot, integração Claude
 
 **Pedido de Currículo**:
-Conversa entre o dono e o Worker de Currículo, aberta a partir de uma Candidatura, que termina em currículo e cover letter novos para aquela vaga. Nunca altera o Perfil-Mestre e nunca sobrescreve um entregável anterior.
+Conversa entre o dono e o Worker de Currículo, aberta a partir de uma Candidatura, que termina em currículo e cover letter novos para aquela vaga. Nunca altera o Perfil e nunca sobrescreve um entregável anterior.
 _Avoid_: job, tarefa, geração

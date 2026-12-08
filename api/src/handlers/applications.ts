@@ -18,16 +18,18 @@ import { randomUUID } from "node:crypto";
 import {
   ddb,
   MARKETS,
-  masterSk,
   PROFILE_SK,
   TABLE_NAME,
   userPk,
   type Application,
   type ExtraItem,
   type Market,
-  type MasterProfile,
   type Profile,
+  ABOUT_SK,
+  MAX_ABOUT,
+  type AboutYou,
 } from "../lib/db";
+import { getAbout } from "../lib/about";
 import {
   ACCOUNT_SK,
   accountPk,
@@ -325,73 +327,34 @@ function parseMarket(value: unknown): Market | undefined {
     : undefined;
 }
 
-async function getMasterProfile(
-  pk: string,
-  market: Market
-): Promise<MasterProfile | undefined> {
-  const result = await ddb.send(
-    new GetCommand({
-      TableName: TABLE_NAME,
-      Key: { pk, sk: masterSk(market) },
-    })
-  );
-  return result.Item as MasterProfile | undefined;
+/** "About you": typed or uploaded as markdown, read with the resume by every AI feature. */
+async function readAbout(pk: string) {
+  const about = await getAbout(pk);
+  return json(200, about ? { content: about.content, fileName: about.fileName, updatedAt: about.updatedAt } : null);
 }
 
-async function listMasterProfiles(pk: string) {
-  const found = await Promise.all(MARKETS.map((m) => getMasterProfile(pk, m)));
-  return json(
-    200,
-    Object.fromEntries(
-      MARKETS.map((market, i) => {
-        const item = found[i];
-        return [
-          market,
-          item
-            ? {
-                market,
-                fileName: item.fileName,
-                uploadedAt: item.uploadedAt,
-                size: item.content.length,
-              }
-            : null,
-        ];
-      })
-    )
-  );
-}
-
-// The master profile is markdown, small enough to live in the item itself.
-async function putMasterProfile(pk: string, body: Record<string, unknown>) {
-  const market = parseMarket(body.market);
-  const fileName = String(body.fileName ?? "").trim();
-  const content = typeof body.content === "string" ? body.content : "";
-
-  if (!market) return json(400, { error: `market must be one of: ${MARKETS.join(", ")}` });
-  if (!fileName || content.trim().length < 200) {
-    return json(400, { error: "fileName and a non-trivial content are required" });
+async function putAbout(pk: string, body: Record<string, unknown>) {
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  const fileName = typeof body.fileName === "string" && body.fileName.trim() ? body.fileName.trim().slice(0, 200) : undefined;
+  if (content.length > MAX_ABOUT) {
+    return json(413, { error: `about you is limited to ${MAX_ABOUT.toLocaleString("en-US")} characters` });
   }
-  if (content.length > 200_000) {
-    return json(413, { error: "master profile is too large" });
+  // Saving it empty is deleting it.
+  if (!content) {
+    await ddb.send(new DeleteCommand({ TableName: TABLE_NAME, Key: { pk, sk: ABOUT_SK } }));
+    return json(200, null);
   }
-
-  const item: MasterProfile = {
-    pk,
-    sk: masterSk(market),
-    market,
-    fileName,
-    content,
-    uploadedAt: new Date().toISOString(),
-  };
+  const item: AboutYou = { pk, sk: ABOUT_SK, content, fileName, updatedAt: new Date().toISOString() };
   await ddb.send(new PutCommand({ TableName: TABLE_NAME, Item: item }));
-
-  return json(200, {
-    market,
-    fileName,
-    uploadedAt: item.uploadedAt,
-    size: content.length,
-  });
+  return json(200, { content, fileName, updatedAt: item.updatedAt });
 }
+
+/** The CV Maker needs a profile: the resume, "about you", or both. */
+async function hasProfile(pk: string, profile: Profile | undefined): Promise<boolean> {
+  return profile?.analysisStatus === "done" || Boolean(await getAbout(pk));
+}
+
+const NO_PROFILE = "upload your resume or write about you in //dashboard first";
 
 async function generateDocuments(pk: string, workspace: string, body: Record<string, unknown>) {
   const applicationId = String(body.applicationId ?? "").trim();
@@ -399,14 +362,13 @@ async function generateDocuments(pk: string, workspace: string, body: Record<str
   if (!applicationId) return json(400, { error: "applicationId is required" });
   if (!market) return json(400, { error: `market must be one of: ${MARKETS.join(", ")}` });
 
-  const [appResult, master, profile] = await Promise.all([
+  const [appResult, profile] = await Promise.all([
     ddb.send(
       new GetCommand({
         TableName: TABLE_NAME,
         Key: { pk, sk: `APP#${applicationId}` },
       })
     ),
-    getMasterProfile(pk, market),
     getProfile(pk),
   ]);
 
@@ -415,10 +377,7 @@ async function generateDocuments(pk: string, workspace: string, body: Record<str
   if (!app.skills?.length) {
     return json(409, { error: "this application has not been analyzed yet" });
   }
-  // The resume carries the content; a master profile is an optional upgrade.
-  if (!master && profile?.analysisStatus !== "done") {
-    return json(409, { error: "upload your resume in //dashboard first" });
-  }
+  if (!(await hasProfile(pk, profile))) return json(409, { error: NO_PROFILE });
 
   const now = new Date().toISOString();
   const item = {
@@ -467,15 +426,12 @@ async function requestExtra(pk: string, workspace: string, body: Record<string, 
   if (kind === "answer" && !question) return json(400, { error: "write the question first" });
   if (question.length > MAX_QUESTION) return json(400, { error: `a question is limited to ${MAX_QUESTION} characters` });
 
-  const [app, master, profile] = await Promise.all([
+  const [app, profile] = await Promise.all([
     ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk, sk: `APP#${applicationId}` } })).then((r) => r.Item as Application | undefined),
-    getMasterProfile(pk, market),
     getProfile(pk),
   ]);
   if (!app) return json(404, { error: "application not found" });
-  if (!master && profile?.analysisStatus !== "done") {
-    return json(409, { error: "upload your resume in //dashboard first" });
-  }
+  if (!(await hasProfile(pk, profile))) return json(409, { error: NO_PROFILE });
 
   const now = new Date().toISOString();
   const item: ExtraItem = {
@@ -853,21 +809,10 @@ export async function handler(
         return await startResumeAnalysis(pk, session.workspace, body);
       case "DELETE /profile":
         return await deleteProfile(pk);
-      case "GET /master":
-        return await listMasterProfiles(pk);
-      case "PUT /master":
-        return await putMasterProfile(pk, body);
-      case "DELETE /master/{market}": {
-        const market = parseMarket(event.pathParameters?.market);
-        if (!market) return json(400, { error: "unknown market" });
-        await ddb.send(
-          new DeleteCommand({
-            TableName: TABLE_NAME,
-            Key: { pk, sk: masterSk(market) },
-          })
-        );
-        return json(204, {});
-      }
+      case "GET /profile/about":
+        return await readAbout(pk);
+      case "PUT /profile/about":
+        return await putAbout(pk, body);
       case "GET /docs":
         return await listDocuments(pk);
       case "GET /extras":

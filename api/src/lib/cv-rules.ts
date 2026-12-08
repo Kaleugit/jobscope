@@ -9,14 +9,14 @@
 
 export const INVARIANTS = `INVARIANTS. Breaking any of these invalidates the result.
 
-1. NOTHING IS INVENTED. Every claim in both deliverables comes from the master profile below. If the posting asks for something that is not there, it stays out, and you report the gap instead of inventing coverage.
-2. RESPECT THE LIMITS. If the master profile has a section listing what must not be claimed (limits, confirmed gaps, honesty notes), it overrides everything else. It exists so the resume survives the technical interview.
+1. NOTHING IS INVENTED. Every claim in both deliverables comes from the profile. If the posting asks for something that is not there, it stays out, and you report the gap instead of inventing coverage.
+2. RESPECT THE LIMITS. If the profile has a section listing what must not be claimed (limits, confirmed gaps, honesty notes), it overrides everything else. It exists so the resume survives the technical interview.
 3. NEVER USE AN EM DASH IN PROSE. Not in bullets, not in paragraphs, not in the plain text letter. It is allowed only in headings and job title lines (Role | Company — City). The em dash is the most recognizable fingerprint of generated text, and a document that reads as generated loses before it is read. Use a comma, a colon, parentheses, or end the sentence. This is absolute and it is checked automatically.
 4. YOU WRITE CONTENT FRAGMENTS ONLY. No <!DOCTYPE>, <html>, <head>, <style> or <body> tags, and no CSS. The application wraps your fragments in a frozen skeleton.
 5. ONE PAGE EACH. The resume and the letter each fit on a single A4 page. This is measured, not estimated.
 6. NO EMOJI, EVER.
 7. NEVER CONTRADICT THE SOURCE, AND NEVER MIX MARKETS. The source decides where the candidate lives, how he is contracted, which languages he speaks and what his work authorization is. If the source says one city, do not place him in another. If the source says nothing about a visa, a residence permit or a local language level, do not mention them at all: an omission is honest, an invention is not. The market rules below shape emphasis and which disclosures are appropriate, never the facts.
-8. INTERNAL IDS NEVER REACH THE PAGE. The master profile uses anchors like EXP-ACME, PROJ-CLI, ANC-REPORTS, RES-DEV to make content traceable. They are addresses, not names. Print the real name of the company, the project or the story, never the identifier.`;
+8. INTERNAL IDS NEVER REACH THE PAGE. The profile may use anchors like EXP-ACME, PROJ-CLI, ANC-REPORTS, RES-DEV to make content traceable. They are addresses, not names. Print the real name of the company, the project or the story, never the identifier.`;
 
 export const VOICE = `VOICE. Write the way the candidate writes. A letter that sounds generated loses before it is read, and the em dash is only the most visible symptom.
 
@@ -130,7 +130,7 @@ export const LETTER_SPEC = `COVER LETTER. Four short paragraphs, 200 to 250 word
 
 - P1: who he is and which role he is applying to. Two lines. No thesis, no hook.
 - P2: what he does today, in facts.
-- P3: one anchor story from the master profile, the one closest to the problem in the posting, told as a sequence of events. The number or result comes at the end, as a consequence.
+- P3: one anchor story from the profile, the one closest to the problem in the posting, told as a sequence of events. The number or result comes at the end, as a consequence.
 - P4: what has to be said directly, then the closing. This is where disclosures live: a requirement he does not meet (name the gap, do not hide it), work authorization or visa status framed as a manageable administrative step, language level stated honestly, location and availability, and salary only if the posting asked for it.
 
 Address a named recipient when the posting names one (hiring manager, team lead). Fall back to the team otherwise.
@@ -168,8 +168,8 @@ export const OUTPUT_CONTRACT = `OUTPUT. Return ONLY a JSON object with these key
 
 const MARKET_LATAM = `MARKET: Latin America and remote international.
 
-- Availability and engagement model belong in P4 when the posting is remote or international: contractor terms, invoicing currency, and the hours of overlap with the team's timezone. Take them from the master profile, never invent them.
-- No visa or work permit paragraph unless the posting is for another country and the master profile says something about it.
+- Availability and engagement model belong in P4 when the posting is remote or international: contractor terms, invoicing currency, and the hours of overlap with the team's timezone. Take them from the profile, never invent them.
+- No visa or work permit paragraph unless the posting is for another country and the profile says something about it.
 - Keep the deliverables in the language of the posting. Portuguese postings get Portuguese deliverables.`;
 
 const MARKET_FIN = `MARKET: Finland.
@@ -186,11 +186,25 @@ Also for this market:
 - A non-software background section (construction, field or installation work) is included only when the role actually involves that kind of work, and it never inflates the role he played.
 - Strictly one to two pages is the local norm, and this tool holds the tighter line at one.`;
 
+/**
+ * The profile, the single source of truth: the attached resume and what the
+ * person wrote about themselves, read together. Shared by every generator.
+ */
+export function profileSource(hasResume: boolean, aboutYou?: string): string {
+  const about = aboutYou?.trim();
+  const head = hasResume && about
+    ? "PROFILE, the single source of truth: the attached resume plus what the candidate wrote about themselves, below. Every experience, project, date, employer and skill comes from these two, and nothing may be added. Where they disagree, what the candidate wrote wins. When neither covers a requirement, report the gap."
+    : hasResume
+      ? "PROFILE, the single source of truth: the attached resume. Every experience, project, date, employer and skill comes from it, and nothing may be added. When it does not cover a requirement, report the gap."
+      : "PROFILE, the single source of truth: what the candidate wrote about themselves, below. Nothing outside it may appear. When it does not cover a requirement, report the gap.";
+  return about ? `${head}\n\nWRITTEN BY THE CANDIDATE:\n${about}` : head;
+}
+
 export function buildGenerationPrompt(input: {
-  /** The richer superset, when the user uploaded one. */
-  masterProfile?: string;
-  /** True when the attached file (the uploaded resume) is the only source. */
-  fromResumeFile?: boolean;
+  /** True when the resume is attached to the message. */
+  hasResume: boolean;
+  /** What the person wrote about themselves ("about you"), when there is any. */
+  aboutYou?: string;
   market: "latam" | "fin";
   jobUrl?: string;
   /** Full posting text when the app already has it (a promoted Discovered Job): no fetch needed. */
@@ -214,7 +228,7 @@ export function buildGenerationPrompt(input: {
     `TODAY: ${input.today}`,
     input.langOverride
       ? `OUTPUT LANGUAGE: ${input.langOverride} (explicit override).`
-      : "OUTPUT LANGUAGE: mirror the language of the posting. If the master profile carries both a Portuguese and an English wording for an item, select the right one, never translate on the fly.",
+      : "OUTPUT LANGUAGE: mirror the language of the posting. If the profile carries both a Portuguese and an English wording for an item, select the right one, never translate on the fly.",
     `TARGET: ${input.role} at ${input.company}.`,
     input.jobText
       ? `POSTING TEXT (the full requirements, the recruiter name and the tone are here):\n${input.jobText.slice(0, 20_000)}`
@@ -222,10 +236,7 @@ export function buildGenerationPrompt(input: {
         ? `POSTING URL (fetch it with the web_fetch tool for the full requirements, the recruiter name and the tone): ${input.jobUrl}`
         : "",
     `SKILLS ALREADY EXTRACTED FROM THE POSTING: ${input.requiredSkills.join(", ")}`,
-    input.masterProfile
-      ? "MASTER PROFILE, the single source of truth. Nothing outside it may appear in the deliverables:"
-      : "SOURCE OF TRUTH: the attached resume. Every experience, project, date, employer and skill in the deliverables comes from it, and nothing may be added. When it does not cover a requirement, report the gap.",
-    input.masterProfile ?? "",
+    profileSource(input.hasResume, input.aboutYou),
   ]
     .filter(Boolean)
     .join("\n\n---\n\n");

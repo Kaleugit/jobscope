@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from "react";
+import { useState } from "react";
 import {
   MARKET_LABELS,
   MARKETS,
@@ -7,25 +7,20 @@ import {
   type ExtraKind,
   type GeneratedDocs,
   type Market,
-  type MasterProfiles,
 } from "../api";
 import { Dots, PageIntro } from "../common";
 
 interface CvMakerProps {
   apps: Application[] | null;
-  hasResume: boolean;
-  resumeFileName?: string;
-  masters: MasterProfiles | null;
+  /** A resume or "about you" exists in //dashboard. */
+  hasProfile: boolean;
   market: Market;
   docs: GeneratedDocs[];
   extras: Extra[];
   focusId: string | null;
   generating: string | null;
-  uploadingMaster: boolean;
   onFocus: (applicationId: string) => void;
   onMarketChange: (market: Market) => void;
-  onUploadMaster: (event: ChangeEvent<HTMLInputElement>) => void;
-  onDeleteMaster: () => void;
   onGenerate: (applicationId: string) => void;
   onDeleteDocs: (applicationId: string) => void;
   onRequestExtra: (applicationId: string, kind: ExtraKind, question?: string) => Promise<boolean>;
@@ -194,7 +189,7 @@ function DocsResult({
 
       {entry.status === "pending" && (
         <p className="pipeline-status">
-          {"> reading the posting, selecting from your master profile, writing"}
+          {"> reading the posting, selecting from your profile, writing"}
           <span className="cursor">█</span>
         </p>
       )}
@@ -454,26 +449,19 @@ function QuestionsBlock({
 
 export function CvMaker({
   apps,
-  hasResume,
-  resumeFileName,
-  masters,
+  hasProfile,
   market,
   docs,
   extras,
   focusId,
   generating,
-  uploadingMaster,
   onFocus,
   onMarketChange,
-  onUploadMaster,
-  onDeleteMaster,
   onGenerate,
   onDeleteDocs,
   onRequestExtra,
   onDeleteExtra,
 }: CvMakerProps) {
-  const masterInputRef = useRef<HTMLInputElement>(null);
-  const master = masters?.[market] ?? null;
   const analyzed = (apps ?? []).filter(
     (a) => a.analysisStatus === "done" && (a.skills?.length ?? 0) > 0
   );
@@ -484,32 +472,24 @@ export function CvMaker({
     analyzed[0];
   const entry = selected ? docs.find((d) => d.applicationId === selected.id) : undefined;
   const appExtras = selected ? extras.filter((e) => e.applicationId === selected.id) : [];
-  const ready = hasResume || Boolean(master);
+  const ready = hasProfile;
 
   return (
     <>
       <PageIntro page="cv-maker">
         pick a job and write for it: resume, cover letter, linkedin messages, e-mail and form answers. only when you
-        ask, and only from your resume.
+        ask, and only from your resume and about you in //dashboard.
       </PageIntro>
 
-      <section className="block">
-        <h2 className="block-label">{"//source"}</h2>
-        <p className={`pipeline-status build-note${hasResume ? "" : " status-failed"}`}>
-          {hasResume ? (
-            <>
-              {`> ${resumeFileName ?? "your resume"}, from `}
-              <a href="#/home">{"//dashboard"}</a>
-            </>
-          ) : (
-            <>
-              {"> upload your resume in "}
-              <a href="#/home">{"//dashboard"}</a>
-              {" first."}
-            </>
-          )}
-        </p>
-      </section>
+      {!hasProfile && (
+        <section className="block">
+          <p className="pipeline-status build-note status-failed">
+            {"> upload your resume or write about you in "}
+            <a href="#/home">{"//dashboard"}</a>
+            {" first."}
+          </p>
+        </section>
+      )}
 
       <section className="block">
         <h2 className="block-label">{"//market"}</h2>
@@ -531,77 +511,6 @@ export function CvMaker({
             ? "finnish rules: work authorization, finnish level and location stated plainly in the closing paragraph, gaps named instead of hidden."
             : "latam and remote rules: contractor terms, invoicing and timezone overlap in the closing paragraph, no visa section."}
         </p>
-      </section>
-
-      <section className="block">
-        <h2 className="block-label">
-          {"//detailed profile"}
-          <span className="block-count">
-            {" "}
-            (optional · {MARKET_LABELS[market]})
-          </span>
-        </h2>
-        <input
-          ref={masterInputRef}
-          type="file"
-          accept=".md,.markdown,.txt"
-          onChange={onUploadMaster}
-          hidden
-        />
-        <p className="block-note upload-note">
-          optional markdown with more than fits in a resume. when present, cv-maker writes from it instead, for this
-          market.
-        </p>
-
-        {!master && (
-          <button
-            type="button"
-            className="boxed-btn"
-            onClick={() => masterInputRef.current?.click()}
-            disabled={uploadingMaster}
-          >
-            {uploadingMaster ? (
-              <>
-                uploading
-                <Dots />
-              </>
-            ) : (
-              "upload detailed profile (.md)"
-            )}
-          </button>
-        )}
-
-        {master && (
-          <div className="profile-file">
-            <span className="file-name">
-              [file] {master.fileName}
-              <span className="match-detail">
-                {" "}
-                {(master.size / 1024).toFixed(1)} kb
-              </span>
-            </span>
-            <div className="app-actions">
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={() => masterInputRef.current?.click()}
-                disabled={uploadingMaster}
-              >
-                {uploadingMaster ? (
-                  <>
-                    [uploading
-                    <Dots />]
-                  </>
-                ) : (
-                  "[replace]"
-                )}
-              </button>
-              <button type="button" className="ghost-btn" onClick={onDeleteMaster}>
-                [delete]
-              </button>
-            </div>
-          </div>
-        )}
       </section>
 
       <section className="block">

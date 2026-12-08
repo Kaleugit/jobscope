@@ -22,6 +22,8 @@ export interface Application {
 
 export interface Profile {
   fileName: string;
+  /** The resume summary the AI reads (no name, no contact data). */
+  adherence?: string;
   name?: string;
   title?: string;
   location?: string;
@@ -59,14 +61,12 @@ export const MARKET_LABELS: Record<Market, string> = {
   fin: "finland",
 };
 
-export interface MasterProfile {
-  market: Market;
-  fileName: string;
-  uploadedAt: string;
-  size: number;
+/** What the person wrote about themselves; the AI reads it with the resume. */
+export interface AboutYou {
+  content: string;
+  fileName?: string;
+  updatedAt: string;
 }
-
-export type MasterProfiles = Record<Market, MasterProfile | null>;
 
 export interface GeneratedDocs {
   applicationId: string;
@@ -147,7 +147,6 @@ export interface DiscoveredJob {
   triageHistory: { triage: Triage; at: string }[];
   applicationId?: string;
   applicationStatus?: ApplicationStatus;
-  alertedAt?: string;
 }
 
 export interface JobsPage {
@@ -170,7 +169,6 @@ export interface DiscoveryRun {
   sources: { source: string; fetched: number; errors: number; errorMessages?: string[]; durationMs: number }[];
   newJobs: number;
   llmCalls: number;
-  alertsSent: number;
   evaluation?: {
     evaluated: number;
     discardedByRules: number;
@@ -181,18 +179,12 @@ export interface DiscoveryRun {
     pending: number;
     llmStoppedBy?: "cap" | "quota" | "budget";
     llmErrors?: string[];
-    alertSkipped?: string;
   };
 }
 
 export interface DiscoverySettings {
-  alertEmail?: string;
-  alertEmailStatus?: "pending" | "verified";
-  verifiedAlertEmail?: string;
-  alertThreshold: number;
   minScore: number;
   ownerYears: number;
-  adherenceProfile: string;
   updatedAt: string;
 }
 
@@ -316,18 +308,14 @@ export const api = {
 
   profile: () => request<Profile | null>("/profile"),
 
-  master: () => request<MasterProfiles>("/master"),
+  about: () => request<AboutYou | null>("/profile/about"),
 
-  putMaster: (market: Market, file: File) =>
-    file.text().then((content) =>
-      request<MasterProfile>("/master", {
-        method: "PUT",
-        body: JSON.stringify({ market, fileName: file.name, content }),
-      })
-    ),
-
-  deleteMaster: (market: Market) =>
-    request<void>(`/master/${market}`, { method: "DELETE" }),
+  /** Saving it empty deletes it. */
+  saveAbout: (content: string, fileName?: string) =>
+    request<AboutYou | null>("/profile/about", {
+      method: "PUT",
+      body: JSON.stringify({ content, fileName }),
+    }),
 
   docs: () => request<GeneratedDocs[]>("/docs"),
 

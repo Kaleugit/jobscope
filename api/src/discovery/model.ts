@@ -69,7 +69,6 @@ export const PERSONAL_FIELDS = [
   "triage",
   "triageHistory",
   "applicationId",
-  "alertedAt",
 ] as const;
 
 /**
@@ -97,7 +96,6 @@ export interface JobEval {
   triage: Triage;
   triageHistory: { triage: Triage; at: string }[];
   applicationId?: string;
-  alertedAt?: string;
   ttl?: number;
 }
 
@@ -233,7 +231,7 @@ export interface DiscoveredJob {
     negativeTerm?: string;
   };
   experienceBarrier?: { blocked: boolean; reason?: string };
-  /** Remote job at a Brazilian company paid in BRL: shown, never alerted. */
+  /** Remote job at a Brazilian company paid in BRL. */
   localMarket?: boolean;
   /** Staffing or nearshore agency whose client work may be undescribed. */
   agency?: boolean;
@@ -254,7 +252,6 @@ export interface DiscoveredJob {
   triage: Triage;
   triageHistory: { triage: Triage; at: string }[];
   applicationId?: string;
-  alertedAt?: string;
   /** 30 days after publication; removed when the job is promoted. */
   ttl?: number;
   /** Someone promoted it: the shared job and its text are kept for good. */
@@ -288,7 +285,6 @@ export interface Run {
   sources: SourceRunLog[];
   newJobs: number;
   llmCalls: number;
-  alertsSent: number;
   /** One person's run: what its Claude calls cost, charged to their budget. */
   costUsd?: number;
   /** One person's run that reused a recent collection instead of collecting. */
@@ -304,30 +300,23 @@ export interface Run {
     pending: number;
     llmStoppedBy?: "cap" | "quota" | "budget";
     llmErrors?: string[];
-    alertSkipped?: string;
   };
 }
 
 export interface DiscoverySettings {
   pk: string;
   sk: string;
-  alertEmail?: string;
-  /** SES identity state of alertEmail; alerts keep going to the last verified address meanwhile. */
-  alertEmailStatus?: "pending" | "verified";
-  verifiedAlertEmail?: string;
-  alertThreshold: number;
   /** Minimum Work Nature score to show a job; below it the job is discarded. */
   minScore: number;
   /** The owner's years of experience; a job asking for more is blocked by the Experience Barrier. */
   ownerYears: number;
-  /** Adherence Profile text sent to the LLM. No contact data, no employer internals.
-   *  Empty: the summary taken from the person's resume is used. */
+  /** The text the score is judged against, filled at run time from the resume
+   *  summary and "about you" (lib/about.ts). Never stored. */
   adherenceProfile: string;
   updatedAt: string;
 }
 
 export const DEFAULT_SETTINGS: Omit<DiscoverySettings, "pk" | "sk" | "updatedAt"> = {
-  alertThreshold: 80,
   minScore: 60,
   ownerYears: 3,
   adherenceProfile: "",

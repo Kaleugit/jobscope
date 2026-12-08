@@ -1,6 +1,6 @@
 // Discovery HTTP routes. Every account has its own discovery: the jobs are
 // shared, the evaluations, settings and runs are the caller's (workspacePk).
-// Only the owner manages the ATS companies and the e-mail alert.
+// Only the owner manages the ATS companies.
 
 import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE_NAME } from "../lib/db";
@@ -186,8 +186,6 @@ async function listRuns(workspacePk: string): Promise<RouteResult> {
   return ok(runs.map(({ pk: _pk, ...run }) => run));
 }
 
-const MAX_PROFILE = 8_000;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 async function readSettings(workspacePk: string, isOwner: boolean): Promise<RouteResult> {
   const { pk: _pk, sk: _sk, ...settings } = await getSettings(dynamoStore, workspacePk, isOwner);
@@ -198,21 +196,6 @@ async function writeSettings(body: Record<string, unknown>, workspacePk: string,
   const current = await getSettings(dynamoStore, workspacePk, isOwner);
   const next: DiscoverySettings = { ...current, updatedAt: new Date().toISOString() };
 
-  // The e-mail alert is the owner's: SES in sandbox can only write to him.
-  if (isOwner && body.alertEmail !== undefined) {
-    const email = String(body.alertEmail).trim().toLowerCase();
-    if (email && !EMAIL.test(email)) return bad("alertEmail is not an e-mail address");
-    if (email !== (current.alertEmail ?? "")) {
-      next.alertEmail = email || undefined;
-      // The next run creates the SES identity and AWS mails a confirmation link.
-      next.alertEmailStatus = email ? "pending" : undefined;
-    }
-  }
-  if (isOwner && body.alertThreshold !== undefined) {
-    const n = Number(body.alertThreshold);
-    if (!Number.isInteger(n) || n < 0 || n > 100) return bad("alertThreshold must be an integer from 0 to 100");
-    next.alertThreshold = n;
-  }
   if (body.minScore !== undefined) {
     const n = Number(body.minScore);
     if (!Number.isInteger(n) || n < 0 || n > 100) return bad("minScore must be an integer from 0 to 100");
@@ -222,11 +205,6 @@ async function writeSettings(body: Record<string, unknown>, workspacePk: string,
     const n = Number(body.ownerYears);
     if (!Number.isInteger(n) || n < 0 || n > 40) return bad("ownerYears must be an integer from 0 to 40");
     next.ownerYears = n;
-  }
-  if (body.adherenceProfile !== undefined) {
-    const text = String(body.adherenceProfile).trim();
-    if (text.length > MAX_PROFILE) return bad(`adherenceProfile is limited to ${MAX_PROFILE} characters`);
-    next.adherenceProfile = text;
   }
   await dynamoStore.put(next);
   const { pk: _pk, sk: _sk, ...settings } = next;

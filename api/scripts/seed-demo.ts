@@ -3,7 +3,7 @@
 // Everything here is fictional: the candidate, the companies and the links.
 //
 // Replaces only the demo workspace's own items (applications, resume profile,
-// documents, texts, discovery sample jobs, run and settings); nothing else in
+// about you, documents, texts, discovery sample jobs, run and settings); nothing else in
 // the table is touched. Safe to re-run.
 //
 // The discovery jobs live in the demo's own partition (DEMOJOB#), not among the
@@ -16,7 +16,7 @@ import { BatchWriteCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamo
 import { DEMO_USERNAME } from "../src/lib/access";
 import { accountPk, ACCOUNT_SK, type Account } from "../src/lib/auth";
 import { compose } from "../src/lib/cv-template";
-import { ddb, PROFILE_SK, TABLE_NAME, userPk } from "../src/lib/db";
+import { ABOUT_SK, ddb, PROFILE_SK, TABLE_NAME, userPk } from "../src/lib/db";
 import { USER_SETTINGS_SK, userRunSk, type ContractType, type LatamBucket, type LlmStatus } from "../src/discovery/model";
 import { DEMO_JOB_PREFIX } from "../src/discovery/routes";
 
@@ -324,13 +324,23 @@ const DEMO_JOBS: DemoJob[] = [
   },
 ];
 
-const DEMO_SETTINGS = {
-  minScore: 60,
-  ownerYears: 3,
-  alertThreshold: 80,
-  adherenceProfile:
-    "Full-stack developer, three years. TypeScript, React, Node.js on AWS serverless (Lambda, DynamoDB). Builds LLM features with validation in code and evaluation sets. Wants remote contractor work for international companies, open to Brazil.",
-};
+const DEMO_SETTINGS = { minScore: 60, ownerYears: 3 };
+
+// "About you": what the resume does not say. Every AI feature reads it with the resume.
+const ABOUT = `## Work model
+- Remote contractor for international companies, invoicing in US dollars.
+- Overlap with US Eastern until 3pm.
+
+## Wants
+- Full-stack or backend roles building LLM features.
+- No on-call rotations; no relocation.
+
+## Do not claim
+- Kubernetes in production: only side projects.
+- Team lead experience.`;
+
+const RESUME_SUMMARY =
+  "Full-stack developer with three years of experience, all remote. Builds web apps on AWS serverless (Lambda, DynamoDB, SQS) with TypeScript, Node.js and React. Ships LLM features end to end: the model extracts, code validates every field, and an evaluation set guards releases. Owns features from design to production, including performance work (a 40-minute report cut to 3). Mid-level.";
 
 async function demoWorkspace(): Promise<string> {
   const account = (await ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk: accountPk(DEMO_USERNAME), sk: ACCOUNT_SK } })))
@@ -358,11 +368,12 @@ async function main() {
   const existing = (await ddb.send(new QueryCommand({ TableName: TABLE_NAME, KeyConditionExpression: "pk = :pk", ExpressionAttributeValues: { ":pk": pk } })))
     .Items ?? [];
   const stale = existing
-    .filter((i) => /^(APP#|DOCS#|EXTRA#|DEMOJOB#|DRUN#|DSETTINGS$|PROFILE$)/.test(String(i.sk)))
+    .filter((i) => /^(APP#|DOCS#|EXTRA#|DEMOJOB#|DRUN#|DSETTINGS$|ABOUT$|PROFILE$)/.test(String(i.sk)))
     .map((i) => ({ pk, sk: String(i.sk) }));
 
   const items: Record<string, unknown>[] = [];
-  items.push({ pk, sk: PROFILE_SK, ...PROFILE, s3Key: "", analysisStatus: "done", uploadedAt: day(20), updatedAt: day(20) });
+  items.push({ pk, sk: ABOUT_SK, content: ABOUT, fileName: "about-sam.md", updatedAt: day(20) });
+  items.push({ pk, sk: PROFILE_SK, ...PROFILE, adherence: RESUME_SUMMARY, s3Key: "", analysisStatus: "done", uploadedAt: day(20), updatedAt: day(20) });
   for (const app of APPS) {
     items.push({
       pk,
@@ -472,7 +483,6 @@ async function main() {
     ],
     newJobs: DEMO_JOBS.length,
     llmCalls: 1,
-    alertsSent: 0,
     costUsd: 0.003,
     evaluation: { evaluated: 41, discardedByRules: 33, scored: 6, review: 1, discardedByLlm: 1, belowMinimum: 0, pending: 0 },
   });

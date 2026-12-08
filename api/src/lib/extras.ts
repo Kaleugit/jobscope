@@ -1,11 +1,11 @@
 // Short texts for one application, written on demand from the CV Maker: two
 // LinkedIn messages, an application e-mail, and answers to the questions an
 // application form asks. Same source of truth and voice as the resume: the
-// master profile (or the uploaded resume) and nothing else.
+// profile (the resume plus "about you") and nothing else.
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { createWithServerTools, fileBlock, textOf, WEB_FETCH_TOOL } from "./claude";
-import { INVARIANTS, VOICE } from "./cv-rules";
+import { INVARIANTS, VOICE, profileSource } from "./cv-rules";
 
 export const EXTRA_KINDS = ["linkedin-short", "linkedin-medium", "email", "answer"] as const;
 export type ExtraKind = (typeof EXTRA_KINDS)[number];
@@ -30,9 +30,9 @@ export interface ExtraInput {
   skills: string[];
   jobUrl?: string;
   jobText?: string;
-  /** The richer markdown source, when there is one. */
-  masterProfile?: string;
-  /** The uploaded resume, used when there is no master profile. */
+  /** What the person wrote about themselves ("about you"), when there is any. */
+  aboutYou?: string;
+  /** The uploaded resume, attached when there is one. */
   resumeFile?: { base64: string; mimeType: string };
   /** The cover letter already generated for this job, to stay consistent with it. */
   coverLetterText?: string;
@@ -53,9 +53,7 @@ export function buildExtraPrompt(input: ExtraInput): string {
         : "",
     `SKILLS THE POSTING ASKS FOR: ${input.skills.join(", ")}`,
     input.coverLetterText ? `COVER LETTER ALREADY WRITTEN FOR THIS JOB (stay consistent with it):\n${input.coverLetterText}` : "",
-    input.masterProfile
-      ? `MASTER PROFILE, the single source of truth:\n${input.masterProfile}`
-      : "SOURCE OF TRUTH: the attached resume.",
+    profileSource(Boolean(input.resumeFile), input.aboutYou),
     input.kind === "answer" ? `QUESTION:\n${input.question ?? ""}` : "",
   ]
     .filter(Boolean)
@@ -73,7 +71,7 @@ export function cleanExtra(text: string): string {
 
 export async function generateExtra(input: ExtraInput): Promise<string> {
   const content: Anthropic.ContentBlockParam[] = [];
-  if (!input.masterProfile && input.resumeFile) {
+  if (input.resumeFile) {
     content.push(await fileBlock(input.resumeFile.base64, input.resumeFile.mimeType));
   }
   content.push({ type: "text", text: buildExtraPrompt(input) });

@@ -97,7 +97,6 @@ export async function collect(
     sources: logs,
     newJobs,
     llmCalls: 0,
-    alertsSent: 0,
   };
   await store.put(run);
   return { run, touchedJobs: [...touched.values()] };

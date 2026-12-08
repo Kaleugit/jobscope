@@ -166,7 +166,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 32px;
-  height: 64px;
+  height: 72px;
   padding: 0 32px;
   border-bottom: 1px solid var(--line);
   position: sticky;
@@ -184,8 +184,9 @@ a:hover {
   flex-shrink: 0;
 }
 
+/* The cat: big enough to read as one at a glance. */
 .brand-mark {
-  width: 28px;
+  width: 48px;
   height: auto;
 }
 
@@ -1033,8 +1034,20 @@ textarea {
   font-size: 12px;
 }
 
-.disc-inline-note {
+.about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 12px;
+}
+
+.about-file {
   margin: 0;
+}
+
+.about-reads {
+  margin-top: 18px;
 }
 
 .disc-add {

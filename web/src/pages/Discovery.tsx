@@ -134,10 +134,8 @@ export function Discovery({ isOwner, onPromoted }: { isOwner: boolean; onPromote
   return (
     <>
       <PageIntro page="discovery">
-        {"press run to collect remote tech jobs (software, data, ai) open to brazil. each one is scored against your resume from //dashboard, or against the profile you write in "}
-        <button type="button" className="link-btn" onClick={() => setTab("settings")}>
-          settings
-        </button>
+        {"press run to collect remote tech jobs (software, data, ai) open to brazil. each one is scored against your resume and about you, both in "}
+        <a href="#/home">{"//dashboard"}</a>
         {". send the good ones to your wishlist."}
       </PageIntro>
 
@@ -362,7 +360,6 @@ function JobRow({
           {job.agency && <span className="tag">[agency]</span>}
           {job.localMarket && <span className="tag">[local market]</span>}
           <span className="tag">[{ago(job.publishedAt)} ago]</span>
-          {job.alertedAt && <span className="tag">[e-mailed]</span>}
         </span>
         {job.scoreReason && <span className="disc-reason">{job.scoreReason}</span>}
         {!scored && job.llmStatus === "pending" && !note && <span className="tags pending">waiting for the llm score...</span>}
@@ -448,7 +445,6 @@ function RunsTab({ runs }: { runs: DiscoveryRun[] | null }) {
             <Stat value={last.evaluation?.scored ?? 0} label="scored" />
             <Stat value={last.llmCalls} label="llm calls" />
             <Stat value={last.evaluation?.pending ?? 0} label="still pending" />
-            <Stat value={last.alertsSent} label="e-mailed" />
           </div>
           {last.evaluation?.llmStoppedBy && (
             <p className="status-failed">
@@ -462,7 +458,6 @@ function RunsTab({ runs }: { runs: DiscoveryRun[] | null }) {
               used the collection from {new Date(last.reusedCollectionAt).toLocaleTimeString("pt-BR")}: someone collected minutes before.
             </p>
           )}
-          {last.evaluation?.alertSkipped && <p className="block-note">alert: {last.evaluation.alertSkipped}</p>}
           {last.evaluation?.llmErrors?.map((e) => (
             <p key={e} className="status-failed">llm: {e}</p>
           ))}
@@ -492,7 +487,7 @@ function RunsTab({ runs }: { runs: DiscoveryRun[] | null }) {
         <ul className="plan-list disc-history">
           {runs.slice(1).map((r) => (
             <li key={r.sk}>
-              {new Date(r.startedAt).toLocaleString("pt-BR")} · {r.trigger} · {r.newJobs} new · {r.llmCalls} llm calls · {r.alertsSent} e-mailed
+              {new Date(r.startedAt).toLocaleString("pt-BR")} · {r.trigger} · {r.newJobs} new · {r.llmCalls} llm calls
               {r.sources.some((s) => s.errors) && " · source errors"}
             </li>
           ))}
@@ -542,19 +537,11 @@ function SettingsTab({ isOwner }: { isOwner: boolean }) {
     setMessage("");
     try {
       const saved = await api.discovery.saveSettings({
-        ...(isOwner
-          ? { alertEmail: String(data.get("alertEmail") ?? ""), alertThreshold: Number(data.get("alertThreshold")) }
-          : {}),
         minScore: Number(data.get("minScore")),
         ownerYears: Number(data.get("ownerYears")),
-        adherenceProfile: String(data.get("adherenceProfile") ?? ""),
       });
       setSettings(saved);
-      setMessage(
-        saved.alertEmailStatus === "pending"
-          ? "saved. the next run asks aws to mail a confirmation link to the new address; alerts start once you click it."
-          : "saved."
-      );
+      setMessage("saved.");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -592,21 +579,9 @@ function SettingsTab({ isOwner }: { isOwner: boolean }) {
   return (
     <>
       <section className="block">
-        <h2 className="block-label">{isOwner ? "//alert and filters" : "//filters"}</h2>
+        <h2 className="block-label">{"//filters"}</h2>
         <form className="form" onSubmit={save}>
           <div className="form-row">
-            {isOwner && (
-              <>
-                <div className="field">
-                  <label htmlFor="alertEmail">alert e-mail</label>
-                  <input id="alertEmail" name="alertEmail" type="email" defaultValue={settings.alertEmail ?? ""} autoComplete="email" />
-                </div>
-                <div className="field">
-                  <label htmlFor="alertThreshold">alert from score</label>
-                  <input id="alertThreshold" name="alertThreshold" type="number" min={0} max={100} defaultValue={settings.alertThreshold} />
-                </div>
-              </>
-            )}
             <div className="field">
               <label htmlFor="minScore">show from score</label>
               <input id="minScore" name="minScore" type="number" min={0} max={100} defaultValue={settings.minScore} />
@@ -615,22 +590,6 @@ function SettingsTab({ isOwner }: { isOwner: boolean }) {
               <label htmlFor="ownerYears">my years</label>
               <input id="ownerYears" name="ownerYears" type="number" min={0} max={40} defaultValue={settings.ownerYears} />
             </div>
-          </div>
-          {isOwner && (
-          <p className="block-note disc-inline-note">
-            {"alert e-mail: "}
-            {settings.alertEmail
-              ? settings.alertEmailStatus === "verified"
-                ? "verified"
-                : `waiting for the aws confirmation link${settings.verifiedAlertEmail ? `; alerts still go to ${settings.verifiedAlertEmail}` : ""}`
-              : "none, no alerts"}
-          </p>
-          )}
-          <div className="field">
-            <label htmlFor="adherenceProfile">
-              profile the jobs are scored against (no contact data). empty: a summary of your resume is used.
-            </label>
-            <textarea id="adherenceProfile" name="adherenceProfile" rows={12} defaultValue={settings.adherenceProfile} />
           </div>
           <div>
             <button type="submit" className="boxed-btn" disabled={saving}>

@@ -3,7 +3,6 @@ import { GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import {
   ddb,
-  masterSk,
   PROFILE_SK,
   TABLE_NAME,
   userPk,
@@ -11,9 +10,10 @@ import {
   type ExtraItem,
   type GeneratedDocsItem,
   type Market,
-  type MasterProfile,
   type Profile,
+  type AboutYou,
 } from "../lib/db";
+import { getAbout } from "../lib/about";
 import {
   extractJobInfo,
   extractResumeProfile,
@@ -216,6 +216,16 @@ async function saveDocsResult(
 
 const MAX_GENERATION_ATTEMPTS = 3;
 
+/** The uploaded resume, read from S3 to attach to the message; none uploaded: undefined. */
+async function resumeFileOf(profile: Profile | undefined): Promise<{ base64: string; mimeType: string } | undefined> {
+  if (!profile?.s3Key) return undefined;
+  const object = await s3.send(new GetObjectCommand({ Bucket: RESUME_BUCKET, Key: profile.s3Key }));
+  return {
+    base64: Buffer.from(await object.Body!.transformToByteArray()).toString("base64"),
+    mimeType: object.ContentType ?? "application/pdf",
+  };
+}
+
 /**
  * Runs the generate, check, correct loop. The em dash gate blocks publication
  * outright; page overflow comes back as a measured percentage so the model
@@ -223,51 +233,34 @@ const MAX_GENERATION_ATTEMPTS = 3;
  */
 async function buildDocuments(message: DocsMessage) {
   const pk = userPk(message.workspace);
-  const [appResult, masterResult, profileResult] = await Promise.all([
+  const [appResult, about, profileResult] = await Promise.all([
     ddb.send(
       new GetCommand({
         TableName: TABLE_NAME,
         Key: { pk, sk: `APP#${message.applicationId}` },
       })
     ),
-    ddb.send(
-      new GetCommand({
-        TableName: TABLE_NAME,
-        Key: { pk, sk: masterSk(message.market) },
-      })
-    ),
+    getAbout(pk),
     ddb.send(
       new GetCommand({ TableName: TABLE_NAME, Key: { pk, sk: PROFILE_SK } })
     ),
   ]);
 
   const app = appResult.Item as Application | undefined;
-  const master = masterResult.Item as MasterProfile | undefined;
   const profile = profileResult.Item as Profile | undefined;
   if (!app?.skills?.length) {
     throw new Error("this application is no longer available");
   }
 
-  // The uploaded resume is the default source; a master profile, when there is
-  // one, is the richer superset and takes over.
-  let sourceFile: { base64: string; mimeType: string } | undefined;
-  if (!master?.content) {
-    if (!profile?.s3Key) {
-      throw new Error("upload your resume before generating documents");
-    }
-    const object = await s3.send(
-      new GetObjectCommand({ Bucket: RESUME_BUCKET, Key: profile.s3Key })
-    );
-    const bytes = await object.Body!.transformToByteArray();
-    sourceFile = {
-      base64: Buffer.from(bytes).toString("base64"),
-      mimeType: object.ContentType ?? "application/pdf",
-    };
+  // The profile is the resume plus "about you", read together.
+  const sourceFile = await resumeFileOf(profile);
+  if (!sourceFile && !about) {
+    throw new Error("upload your resume or write about you in //dashboard first");
   }
 
   const prompt = buildGenerationPrompt({
-    masterProfile: master?.content,
-    fromResumeFile: !master?.content,
+    hasResume: Boolean(sourceFile),
+    aboutYou: about?.content,
     market: message.market,
     jobUrl: app.url,
     jobText: app.jdText,
@@ -408,23 +401,16 @@ async function buildExtra(message: ExtraMessage) {
   if (!extra) return;
 
   const get = (sk: string) => ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk, sk } })).then((r) => r.Item);
-  const [app, master, profile, docs] = (await Promise.all([
+  const [app, about, profile, docs] = (await Promise.all([
     get(`APP#${extra.applicationId}`),
-    get(masterSk(extra.market)),
+    getAbout(pk),
     get(PROFILE_SK),
     get(`DOCS#${extra.applicationId}`),
-  ])) as [Application | undefined, MasterProfile | undefined, Profile | undefined, GeneratedDocsItem | undefined];
+  ])) as [Application | undefined, AboutYou | undefined, Profile | undefined, GeneratedDocsItem | undefined];
   if (!app) throw new Error("this application is no longer available");
 
-  let resumeFile: { base64: string; mimeType: string } | undefined;
-  if (!master?.content) {
-    if (!profile?.s3Key) throw new Error("upload your resume before generating texts");
-    const object = await s3.send(new GetObjectCommand({ Bucket: RESUME_BUCKET, Key: profile.s3Key }));
-    resumeFile = {
-      base64: Buffer.from(await object.Body!.transformToByteArray()).toString("base64"),
-      mimeType: object.ContentType ?? "application/pdf",
-    };
-  }
+  const resumeFile = await resumeFileOf(profile);
+  if (!resumeFile && !about) throw new Error("upload your resume or write about you in //dashboard first");
 
   const text = await generateExtra({
     kind: extra.kind,
@@ -434,7 +420,7 @@ async function buildExtra(message: ExtraMessage) {
     skills: app.skills ?? [],
     jobUrl: app.url,
     jobText: app.jdText,
-    masterProfile: master?.content,
+    aboutYou: about?.content,
     resumeFile,
     coverLetterText: docs?.status === "done" ? docs.coverLetterText : undefined,
   });

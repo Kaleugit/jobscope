@@ -18,7 +18,7 @@ import {
   type ExtraKind,
   type GeneratedDocs,
   type Market,
-  type MasterProfiles,
+  type AboutYou,
   type Profile,
   type SkillsSummary,
 } from "./api";
@@ -47,13 +47,12 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [trackedId, setTrackedId] = useState<string | null>(null);
-  const [masters, setMasters] = useState<MasterProfiles | null>(null);
+  const [about, setAbout] = useState<AboutYou | null>(null);
   const [market, setMarket] = useState<Market>("latam");
   const [docs, setDocs] = useState<GeneratedDocs[]>([]);
   const [extras, setExtras] = useState<Extra[]>([]);
   const [cvFocus, setCvFocus] = useState<string | null>(null);
   const [ai, setAi] = useState<AiStatus | null>(null);
-  const [uploadingMaster, setUploadingMaster] = useState(false);
   const [generating, setGenerating] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -65,11 +64,11 @@ export default function App() {
   const refresh = useCallback(async () => {
     if (!loadSession()) return;
     try {
-      const [list, sum, prof, masterDoc, docList, extraList, aiStatus] = await Promise.all([
+      const [list, sum, prof, aboutYou, docList, extraList, aiStatus] = await Promise.all([
         api.list(),
         api.skillsSummary(),
         api.profile(),
-        api.master(),
+        api.about(),
         api.docs(),
         api.extras(),
         // Spend moves with every generation; it is cheap to read along.
@@ -81,7 +80,7 @@ export default function App() {
       }
       setExtras(extraList);
       setProfile(prof);
-      setMasters(masterDoc);
+      setAbout(aboutYou);
       setDocs(
         docList.sort((a, b) =>
           (b.createdAt ?? "").localeCompare(a.createdAt ?? "")
@@ -125,7 +124,7 @@ export default function App() {
     setApps(null);
     setSummary(null);
     setProfile(null);
-    setMasters(null);
+    setAbout(null);
     setDocs([]);
     setExtras([]);
     setCvFocus(null);
@@ -170,27 +169,16 @@ export default function App() {
     await refresh();
   }
 
-  async function onUploadMaster(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    setUploadingMaster(true);
+  /** Resolves true once saved, so the editor can say so. */
+  async function onSaveAbout(content: string, fileName?: string) {
     setError("");
     try {
-      const saved = await api.putMaster(market, file);
-      setMasters((current) => ({ ...(current ?? { latam: null, fin: null }), [market]: saved }));
+      setAbout(await api.saveAbout(content, fileName));
+      return true;
     } catch (e) {
       setError((e as Error).message);
-    } finally {
-      setUploadingMaster(false);
+      return false;
     }
-  }
-
-  async function onDeleteMaster() {
-    if (!confirm(`Delete the ${market} master profile?`)) return;
-    await api.deleteMaster(market);
-    setMasters((current) => ({ ...(current ?? { latam: null, fin: null }), [market]: null }));
   }
 
   async function onGenerateDocs(applicationId: string) {
@@ -341,6 +329,8 @@ export default function App() {
             fileInputRef={fileInputRef}
             onResumeChange={onResumeChange}
             onResumeDelete={onResumeDelete}
+            about={about}
+            onSaveAbout={onSaveAbout}
           />
         )}
 
@@ -364,19 +354,14 @@ export default function App() {
         {route === "cv-maker" && (
           <CvMaker
             apps={apps}
-            hasResume={profile?.analysisStatus === "done"}
-            resumeFileName={profile?.fileName}
-            masters={masters}
+            hasProfile={profile?.analysisStatus === "done" || Boolean(about)}
             market={market}
             docs={docs}
             extras={extras}
             focusId={cvFocus}
             generating={generating}
-            uploadingMaster={uploadingMaster}
             onFocus={setCvFocus}
             onMarketChange={setMarket}
-            onUploadMaster={onUploadMaster}
-            onDeleteMaster={onDeleteMaster}
             onGenerate={onGenerateDocs}
             onDeleteDocs={onDeleteDocs}
             onRequestExtra={onRequestExtra}

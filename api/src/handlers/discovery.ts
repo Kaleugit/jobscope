@@ -5,7 +5,6 @@
 //      minutes, that collection is reused instead.
 //   2. scoring (theirs): their Experience Barrier and their Work Nature score,
 //      against their profile, charged to their AI budget.
-//   3. alert (the owner only: SES in sandbox can only write to him).
 //
 // Nothing runs on a schedule. Idempotent: postings upsert on (source,
 // externalId), a person never scores the same text twice, and leases in
@@ -16,13 +15,13 @@ import { addSpend, allowance } from "../lib/access";
 import { keyExpired } from "../lib/ai-key";
 import { isMaster } from "../lib/auth";
 import { takeSpend } from "../lib/claude";
-import { ddb, MARKETS, masterSk, PROFILE_SK, TABLE_NAME, userPk, type MasterProfile, type Profile } from "../lib/db";
-import { ensureVerifiedRecipient, sendAlerts } from "../discovery/alerts";
+import { getAbout, scoringProfile } from "../lib/about";
+import { ddb, PROFILE_SK, TABLE_NAME, userPk, type Profile } from "../lib/db";
 import { buildSources, collect } from "../discovery/collect";
 import { evaluatePending, purgeBlocked } from "../discovery/evaluate";
 import { claudeGenerateJson, llmConfigFromEnv, llmReady } from "../discovery/llm";
-import { RETENTION_MS, userRunSk, type DiscoveredJob, type DiscoverySettings, type JobEval, type Run } from "../discovery/model";
-import { evaluationsOf, getSettings, SCORE_WINDOW_MS, scorableJobs, scorePending, viewFor, type ScoreStats } from "../discovery/score";
+import { RETENTION_MS, userRunSk, type DiscoveredJob, type Run } from "../discovery/model";
+import { getSettings, SCORE_WINDOW_MS, scorePending, type ScoreStats } from "../discovery/score";
 import { blockedCompany } from "../discovery/rules";
 import { dynamoStore, lastRun, type KeyValueStore } from "../discovery/store";
 
@@ -76,19 +75,10 @@ export async function handler(event: DiscoveryEvent = {}, context?: { getRemaini
   }
 }
 
-/**
- * The text the score is judged against: what the person wrote in settings, or
- * the summary taken from their resume, or their detailed profile.
- */
-export async function adherenceFor(store: KeyValueStore, workspacePk: string, settings: DiscoverySettings): Promise<string> {
-  if (settings.adherenceProfile.trim()) return settings.adherenceProfile;
-  const profile = await store.get<Profile>(workspacePk, PROFILE_SK);
-  if (profile?.adherence?.trim()) return profile.adherence;
-  for (const market of MARKETS) {
-    const master = await store.get<MasterProfile>(workspacePk, masterSk(market));
-    if (master?.content.trim()) return master.content.slice(0, 8_000);
-  }
-  return "";
+/** The text the score is judged against: the resume summary plus "about you". */
+export async function adherenceFor(store: KeyValueStore, workspacePk: string): Promise<string> {
+  const [profile, about] = await Promise.all([store.get<Profile>(workspacePk, PROFILE_SK), getAbout(workspacePk)]);
+  return scoringProfile(profile?.adherence, about?.content);
 }
 
 /** Collects unless someone did it in the last half hour, or is doing it now. */
@@ -127,7 +117,7 @@ async function runFor(workspace: string, username: string, started: number, cont
   const store = dynamoStore;
   const pk = userPk(workspace);
   const owner = isMaster(username);
-  // Leave two minutes for alerts and the run log.
+  // Leave two minutes for the run log.
   const deadline = started + (context ? context.getRemainingTimeInMillis() : 14 * 60_000) - 120_000;
 
   const settings = await getSettings(store, pk, owner);
@@ -136,12 +126,12 @@ async function runFor(workspace: string, username: string, started: number, cont
   const empty: ScoreStats = {
     calls: 0, evaluated: 0, discardedByRules: 0, scored: 0, review: 0, discardedByLlm: 0, belowMinimum: 0, pending: 0, errors: [],
   };
-  const profile = await adherenceFor(store, pk, settings);
+  const profile = await adherenceFor(store, pk);
   let scored = empty;
   /** Dollars this run's Claude calls cost, all charged to this person. */
   let charged = 0;
   if (!profile.trim()) {
-    scored = { ...empty, errors: ["sem perfil: suba seu currículo no dashboard ou escreva o perfil em settings"] };
+    scored = { ...empty, errors: ["sem perfil: suba seu currículo ou escreva about you no dashboard"] };
   } else if (!llmReady() || (await keyExpired())) {
     scored = { ...empty, errors: ["a chave da API do Claude venceu ou não está configurada"] };
   } else {
@@ -163,25 +153,6 @@ async function runFor(workspace: string, username: string, started: number, cont
   }
   log("scored", { ...scored, workspace });
 
-  // Alert: the owner only.
-  let alerts: { sent: number; skipped?: string; error?: string } = { sent: 0 };
-  if (owner && settings.alertEmail) {
-    try {
-      await ensureVerifiedRecipient(store, settings);
-      const fresh = await getSettings(store, pk, owner);
-      const evaluations = await evaluationsOf(store, pk);
-      const views = (await scorableJobs(store))
-        .filter((job) => evaluations.has(job.jobKey))
-        .map((job) => viewFor(job, evaluations.get(job.jobKey)));
-      alerts = await sendAlerts(store, fresh, views, async (job, at) => {
-        const evaluation = evaluations.get(job.jobKey);
-        if (evaluation) await store.put<JobEval>({ ...evaluation, alertedAt: at });
-      });
-    } catch (error) {
-      alerts = { sent: 0, error: (error as Error).message.slice(0, 200) };
-    }
-  }
-
   const shared = collection.run;
   const finished: Run = {
     pk,
@@ -193,7 +164,6 @@ async function runFor(workspace: string, username: string, started: number, cont
     newJobs: collection.reused ? 0 : shared?.newJobs ?? 0,
     reusedCollectionAt: collection.reused ? shared?.startedAt : undefined,
     llmCalls: scored.calls,
-    alertsSent: alerts.sent,
     costUsd: Number(charged.toFixed(6)),
     evaluation: {
       evaluated: scored.evaluated,
@@ -205,7 +175,6 @@ async function runFor(workspace: string, username: string, started: number, cont
       pending: scored.pending,
       llmStoppedBy: scored.stoppedBy,
       llmErrors: scored.errors.length ? scored.errors : undefined,
-      alertSkipped: alerts.skipped ?? alerts.error,
     },
   };
   for (const key of Object.keys(finished) as (keyof Run)[]) if (finished[key] === undefined) delete finished[key];

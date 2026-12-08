@@ -34,7 +34,7 @@ const STEPS: Step[] = [
   {
     label: "//dashboard",
     title: "upload your resume",
-    body: "once. it shows which skills your saved jobs ask for and which you lack.",
+    body: "once, plus what it does not say in about you. every page reads both.",
   },
   {
     label: "//discovery",

@@ -14,4 +14,5 @@ A descoberta passou a ter duas camadas:
 - Uma vaga que alguém promoveu fica fixada (`pinned`) e não expira, para a Candidatura dessa pessoa continuar com o texto.
 - Na virada, o banco de produção foi zerado (menos contas, a demo e a lista de empresas ATS), em vez de migrar a avaliação antiga do dono: todos começam do mesmo ponto. `sharedPart` ainda ignora campos pessoais num item de vaga antigo, por segurança.
 - A descoberta continua só para vagas de tecnologia (software, dados, IA): o filtro de área é compartilhado e as fontes são quase todas de tecnologia. Abrir para outras áreas exigiria um filtro de área pessoal e fontes novas.
-- Continuam na Área do Dono: a lista de empresas ATS, que alimenta a coleta de todos, e o Alerta de Vaga, porque o SES em sandbox só envia para endereços verificados.
+- Continua na Área do Dono a lista de empresas ATS, que alimenta a coleta de todos. O Alerta de Vaga por e-mail (SES) saiu em 2026-12-08: com a coleta só pelo botão run, o dono já está na tela quando o resultado chega.
+- A nota é dada contra o Perfil (resumo do currículo mais o About You do dashboard). O campo de perfil nos settings da Discovery saiu em 2026-12-08.

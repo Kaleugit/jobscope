@@ -112,7 +112,7 @@ export class JobscopeStack extends Stack {
       })
     );
 
-    // ── Discovery: job collection, filters, Claude, alert ───────────────
+    // ── Discovery: job collection, filters, Claude ──────────────────────
     // Runs only when the owner presses "run" (no schedule); a DynamoDB lease
     // keeps two presses from overlapping.
     const discoveryFn = new NodejsFunction(this, "DiscoveryFn", {
@@ -133,13 +133,6 @@ export class JobscopeStack extends Stack {
       },
     });
     table.grantReadWriteData(discoveryFn);
-    // SES in sandbox: it can only send to verified identities, i.e. the owner.
-    discoveryFn.addToRolePolicy(
-      new PolicyStatement({
-        actions: ["ses:SendEmail", "ses:CreateEmailIdentity", "ses:GetEmailIdentity"],
-        resources: ["*"],
-      })
-    );
 
     // ── HTTP API ────────────────────────────────────────────────────────
     const apiFn = new NodejsFunction(this, "ApiFn", {
@@ -201,9 +194,8 @@ export class JobscopeStack extends Stack {
       ["/profile", HttpMethod.DELETE],
       ["/profile/upload-url", HttpMethod.POST],
       ["/profile/analyze", HttpMethod.POST],
-      ["/master", HttpMethod.GET],
-      ["/master", HttpMethod.PUT],
-      ["/master/{market}", HttpMethod.DELETE],
+      ["/profile/about", HttpMethod.GET],
+      ["/profile/about", HttpMethod.PUT],
       ["/docs", HttpMethod.GET],
       ["/docs", HttpMethod.POST],
       ["/docs/{id}", HttpMethod.DELETE],

@@ -2,7 +2,22 @@
 
 Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOFF-discovery.md` (histórico da descoberta até 2026-11). Este arquivo resume a sessão de 2026-12-08, que preparou o Jobscope para testadores.
 
-## O que mudou nesta sessão
+## Depois, na mesma data (tarde)
+
+- **Perfil único: currículo + About You, no dashboard.** O "detailed profile" do CV Maker (um .md por mercado, `MASTER#`) e o perfil dos settings da Discovery saíram. No lugar entrou o bloco `//about you`, logo abaixo do currículo: texto livre ou um .md carregado, um por conta (`USER#<ws> / ABOUT`, rotas `GET/PUT /profile/about`; salvar vazio apaga).
+  - A IA lê os dois juntos, montados na hora, sem chamada extra (`api/src/lib/about.ts`, `profileSource` em `cv-rules.ts`). Onde discordam, o About You vence.
+  - CV Maker e textos curtos: o PDF do currículo vai anexado e o About You vai no prompt. Basta um dos dois existir.
+  - Discovery: a nota usa o resumo do currículo mais o About You.
+  - O dashboard mostra "what the ai reads about you".
+- **Alerta por e-mail removido.** Saíram `alerts.ts`, os campos de e-mail e limite dos settings, a permissão do SES na infra e a dependência `@aws-sdk/client-sesv2`. A identidade verificada no SES ficou na conta da AWS, sem uso. O script `put-settings.ts` saiu, porque o dashboard faz o que ele fazia.
+- **Demo com vagas na Discovery.** São vagas fictícias em `USER#<demo> / DEMOJOB#`, gravadas pelo `seed-demo.ts`, que também grava um run, os settings e um About You. A listagem lê essas vagas só para a conta demo, então ninguém mais as vê e nenhum run as pontua. **O seed ainda precisa rodar** depois deste deploy.
+- **Interface.**
+  - Cabeçalho: o gato (48px) e "jobscope" ficam à esquerda, e a Discovery é a segunda página (também no onboarding).
+  - O dono tem o link `[accounts]` ao lado do nome.
+  - Na Discovery, `[settings]` fica ao lado de `[run]`.
+  - O rodapé diz "Kaleu.dev".
+
+## O que mudou nesta sessão (manhã)
 
 **LLM: Gemini saiu, Claude Haiku entrou.**
 - Todo LLM passa por `api/src/lib/claude.ts`. O modelo é `claude-haiku-5-5` (troca pela env `ANTHROPIC_MODEL`).
@@ -74,7 +89,7 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
    - wishlist, CV Maker (gerar, baixar PDF e DOCX, textos curtos);
    - a conta demo bloqueada;
    - o teto acabando.
-2. **A demo não tem vagas de exemplo na Discovery** (a tela aparece vazia). Pode entrar no `seed-demo.ts`, com avaliações para vagas fictícias.
+2. **Rodar o `seed-demo.ts`** para a demo ganhar as vagas da Discovery e o About You. O código já está pronto.
 3. **Preencher as estimativas de custo** em `web/src/cost.ts` depois de medir.
 4. **Abrir a descoberta para outras áreas** (o exemplo foi um advogado) exige um filtro de área pessoal e fontes novas. Ficou para depois.
 5. **PDF com download direto**, em vez do diálogo de impressão, exigiria um Chromium no Lambda. Não foi feito de propósito.
@@ -85,7 +100,6 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
 npm run typecheck && npm test && npm run build --workspace web   # o mesmo que o CI roda
 # a tabela: aws cloudformation describe-stacks --stack-name JobscopeStack --region us-east-1 (saída TableName)
 TABLE_NAME=<tabela> AWS_REGION=us-east-1 npx tsx api/scripts/seed-demo.ts [--dry-run]
-TABLE_NAME=<tabela> npx tsx api/scripts/put-settings.ts --workspace default --profile <arquivo>
 ```
 
 O deploy é o push na `main` (GitHub Actions + CDK).

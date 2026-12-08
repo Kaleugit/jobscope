@@ -23,7 +23,7 @@ export function Header({
   return (
     <header className="site-header">
       <a className="brand" href="#/home">
-        <img className="brand-mark" src="/mark.jpg" alt="" width={28} height={27} />
+        <img className="brand-mark" src="/mark.jpg" alt="" width={48} height={46} />
         jobscope
       </a>
 

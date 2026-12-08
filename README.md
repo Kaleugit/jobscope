@@ -11,14 +11,14 @@ Paste the link of a job posting. An async pipeline reads the page, fills in comp
 | **URL-only intake** | You paste a link. The model fetches the posting itself, so there is no scraper to maintain and no form to fill in. |
 | **Resume understanding** | Your resume is read by the same pipeline and turned into a structured profile: name, title, location, skills. |
 | **Skill gap** | Requested skills are matched against your profile: what you have, what you are missing, a match score per application, and skills you have that nobody asks for. |
-| **CV maker** | A resume and a cover letter written for one posting, selected from a master profile so nothing is invented, checked against ATS rules and a one-page limit. |
+| **CV maker** | A resume and a cover letter written for one posting, selected from your resume and an optional "about you" so nothing is invented, checked against ATS rules and a one-page limit. |
 | **Everything async** | Postings, resumes and document generation all run off the request path through SQS, so the UI answers immediately and fills in as results land. |
 
 ### How the CV maker keeps itself honest
 
 Generation is a loop, not a single call, and two of its rules are gates rather than suggestions:
 
-- **A master profile is the only source of content.** Every claim traces back to it. If the posting asks for something that is not there, the requirement stays out and the gap is reported, named in the letter instead of hidden.
+- **Your profile is the only source of content.** The profile is the resume plus the optional "about you" text, read together, with "about you" winning where they disagree. Every claim traces back to it. If the posting asks for something that is not there, the requirement stays out and the gap is reported, named in the letter instead of hidden.
 - **No em dash in prose.** It is the most recognizable fingerprint of generated text, so it blocks publication outright and the model is asked to rewrite.
 - **One page each, measured rather than estimated.** The Lambda estimates fill and hands the model a percentage to cut when content overflows. The browser then measures the real height by rendering the document off-screen at exact print width, and prints to PDF through the frozen A4 stylesheet, which is why no headless Chromium is needed in Lambda.
 
