@@ -271,6 +271,17 @@ export default function App() {
     await refresh();
   }
 
+  async function onRetry(id: string) {
+    if (!confirmCost("add-application")) return;
+    setError("");
+    try {
+      await api.reanalyze(id);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   async function onDelete(id: string) {
     if (!confirm("Delete this application?")) return;
     await api.remove(id);
@@ -354,6 +365,7 @@ export default function App() {
             onSubmit={onSubmit}
             onStatusChange={onStatusChange}
             onDelete={onDelete}
+            onRetry={onRetry}
             onOpenCvMaker={openCvMaker}
           />
         )}

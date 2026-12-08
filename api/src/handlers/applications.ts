@@ -61,6 +61,7 @@ import {
 /** Routes that spend Claude tokens: refused up front once the key is past its end date. */
 const AI_ROUTES = new Set([
   "POST /applications",
+  "POST /applications/{id}/analyze",
   "POST /profile/analyze",
   "POST /docs",
   "POST /extras",
@@ -148,6 +149,33 @@ async function createApplication(pk: string, workspace: string, body: Record<str
   }
 
   return json(201, item);
+}
+
+/** Reads a posting again, after a failed read: same source, a new try. */
+async function reanalyzeApplication(pk: string, workspace: string, id: string) {
+  const result = await ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk, sk: `APP#${id}` } }));
+  const app = result.Item as Application | undefined;
+  if (!app) return json(404, { error: "application not found" });
+  if (app.analysisStatus === "pending") return json(409, { error: "this posting is already being read" });
+
+  await ddb.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { pk, sk: `APP#${id}` },
+      UpdateExpression: "SET analysisStatus = :pending, updatedAt = :now",
+      ConditionExpression: "attribute_exists(pk)",
+      ExpressionAttributeValues: { ":pending": "pending", ":now": new Date().toISOString() },
+    })
+  );
+  if (ANALYZE_QUEUE_URL) {
+    await sqs.send(
+      new SendMessageCommand({
+        QueueUrl: ANALYZE_QUEUE_URL,
+        MessageBody: JSON.stringify({ workspace, id, url: app.url, jdText: app.jdText }),
+      })
+    );
+  }
+  return json(202, { ...app, analysisStatus: "pending" });
 }
 
 async function updateApplication(pk: string, id: string, body: Record<string, unknown>) {
@@ -776,6 +804,8 @@ export async function handler(
         return json(200, await listApplications(pk));
       case "POST /applications":
         return await createApplication(pk, session.workspace, body);
+      case "POST /applications/{id}/analyze":
+        return await reanalyzeApplication(pk, session.workspace, event.pathParameters?.id ?? "");
       case "GET /applications/{id}": {
         const result = await ddb.send(
           new GetCommand({

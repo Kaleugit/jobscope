@@ -198,6 +198,7 @@ export class JobscopeStack extends Stack {
       ["/applications/{id}", HttpMethod.GET],
       ["/applications/{id}", HttpMethod.PATCH],
       ["/applications/{id}", HttpMethod.DELETE],
+      ["/applications/{id}/analyze", HttpMethod.POST],
       // "/analytics/*" would be blocked by ad-blocker filter lists (ERR_BLOCKED_BY_CLIENT)
       ["/skills/summary", HttpMethod.GET],
       ["/profile", HttpMethod.GET],

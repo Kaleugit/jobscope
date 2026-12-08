@@ -302,6 +302,9 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(data),
     }),
+  /** Reads a posting again after a failed read. */
+  reanalyze: (id: string) => request<Application>(`/applications/${id}/analyze`, { method: "POST" }),
+
   remove: (id: string) =>
     request<void>(`/applications/${id}`, { method: "DELETE" }),
   skillsSummary: () => request<SkillsSummary>("/skills/summary"),

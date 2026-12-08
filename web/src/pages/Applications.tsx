@@ -10,6 +10,7 @@ interface ApplicationsProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onStatusChange: (id: string, status: ApplicationStatus) => void;
   onDelete: (id: string) => void;
+  onRetry: (id: string) => void;
   onOpenCvMaker: (id: string) => void;
 }
 
@@ -21,6 +22,7 @@ export function Applications({
   onSubmit,
   onStatusChange,
   onDelete,
+  onRetry,
   onOpenCvMaker,
 }: ApplicationsProps) {
   return (
@@ -143,7 +145,10 @@ export function Applications({
                   )}
                   {app.analysisStatus === "failed" && (
                     <span className="tags pending">
-                      could not read this posting. the page may block robots.
+                      could not read this posting.{" "}
+                      <button type="button" className="link-btn" onClick={() => onRetry(app.id)}>
+                        try again
+                      </button>
                     </span>
                   )}
                   {app.skills && app.skills.length > 0 && (
