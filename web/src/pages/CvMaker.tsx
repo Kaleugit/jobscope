@@ -59,8 +59,15 @@ function downloadPdf(html: string, fileName: string) {
   const doc = frame.contentDocument;
   if (!doc) return frame.remove();
   doc.open();
-  // The print dialog proposes the document title as the file name.
-  doc.write(html.replace(/<title>[^<]*<\/title>/, `<title>${fileName}</title>`));
+  // The print dialog proposes the document title as the file name. With no page
+  // margin the browser has nowhere to print its own header and footer (date,
+  // title, address); the same 18 x 20 mm margin comes back as padding.
+  const noBrowserHeader = "<style>@page { margin: 0; } @media print { body { padding: 18mm 20mm; } }</style>";
+  doc.write(
+    html
+      .replace(/<title>[^<]*<\/title>/, `<title>${fileName}</title>`)
+      .replace("</head>", `${noBrowserHeader}</head>`)
+  );
   doc.close();
   const win = frame.contentWindow!;
   win.addEventListener("afterprint", () => setTimeout(() => frame.remove(), 500));
