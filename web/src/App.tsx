@@ -287,7 +287,7 @@ export default function App() {
             setShowTour(shouldOnboard(next.username));
           }}
         />
-        <footer className="site-footer">developed by Kaleu-dev ® 2026</footer>
+        <footer className="site-footer">developed by Kaleu.dev ® 2026</footer>
       </div>
     );
   }
@@ -385,7 +385,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="site-footer">developed by Kaleu-dev ® 2026</footer>
+      <footer className="site-footer">developed by Kaleu.dev ® 2026</footer>
     </div>
   );
 }

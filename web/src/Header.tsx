@@ -1,11 +1,13 @@
 import type { Session } from "./api";
-import { DISCOVERY_ROUTE, ROUTES, type Route } from "./useRoute";
+import type { Route } from "./useRoute";
 
-const LABELS: Record<string, string> = {
-  home: "dashboard",
-  applications: "applications",
-  "cv-maker": "cv-maker",
-};
+// Header order: discovery right after the dashboard, where jobs come from.
+const NAV: { route: Route; label: string }[] = [
+  { route: "home", label: "dashboard" },
+  { route: "discovery", label: "discovery" },
+  { route: "applications", label: "applications" },
+  { route: "cv-maker", label: "cv-maker" },
+];
 
 export function Header({
   route,
@@ -21,11 +23,12 @@ export function Header({
   return (
     <header className="site-header">
       <a className="brand" href="#/home">
+        <img className="brand-mark" src="/mark.jpg" alt="" width={28} height={27} />
         jobscope
       </a>
 
       <nav className="site-nav" aria-label="Main">
-        {ROUTES.map((r) => (
+        {NAV.map(({ route: r, label }) => (
           <a
             key={r}
             href={`#/${r}`}
@@ -33,16 +36,9 @@ export function Header({
             aria-current={r === route ? "page" : undefined}
           >
             {"//"}
-            {LABELS[r]}
+            {label}
           </a>
         ))}
-        <a
-          href={`#/${DISCOVERY_ROUTE}`}
-          className={`nav-link${route === DISCOVERY_ROUTE ? " active" : ""}`}
-          aria-current={route === DISCOVERY_ROUTE ? "page" : undefined}
-        >
-          {"//discovery"}
-        </a>
       </nav>
 
       <div className="header-meta">

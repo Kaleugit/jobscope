@@ -15,7 +15,8 @@ import { confirmCost } from "../cost";
 // pile up with their age, and the age filter picks the slice to look at.
 
 type Tab = "jobs" | "review" | "runs" | "settings";
-const TABS: Tab[] = ["jobs", "review", "runs", "settings"];
+// Settings sits next to run (the admin side); these three filter what is listed.
+const TABS: Tab[] = ["jobs", "review", "runs"];
 
 type Age = "all" | "12h" | "24h" | "48h" | "7d";
 const AGES: { id: Age; label: string; hours: number }[] = [
@@ -133,8 +134,11 @@ export function Discovery({ isOwner, onPromoted }: { isOwner: boolean; onPromote
   return (
     <>
       <PageIntro page="discovery">
-        press run to collect remote tech jobs (software, data, ai) open to brazil, scored by how well they fit you.
-        filter by age and send the good ones to your wishlist.
+        {"press run to collect remote tech jobs (software, data, ai) open to brazil. each one is scored against your resume from //dashboard, or against the profile you write in "}
+        <button type="button" className="link-btn" onClick={() => setTab("settings")}>
+          settings
+        </button>
+        {". send the good ones to your wishlist."}
       </PageIntro>
 
       <section className="block">
@@ -149,6 +153,14 @@ export function Discovery({ isOwner, onPromoted }: { isOwner: boolean; onPromote
               "run"
             )}
           </button>
+          <button
+            type="button"
+            className={`boxed-btn${tab === "settings" ? " active" : ""}`}
+            aria-pressed={tab === "settings"}
+            onClick={() => setTab(tab === "settings" ? "jobs" : "settings")}
+          >
+            settings
+          </button>
           <span className="block-note disc-counts">
             {running
               ? "running. takes a few minutes."
@@ -157,13 +169,6 @@ export function Discovery({ isOwner, onPromoted }: { isOwner: boolean; onPromote
                 : "no runs yet."}
           </span>
         </div>
-        <p className="block-note disc-profile-note">
-          {"jobs are scored against a summary of your resume from //dashboard. to describe yourself in your own words, "}
-          <button type="button" className="link-btn" onClick={() => setTab("settings")}>
-            write a profile in settings
-          </button>
-          .
-        </p>
         <div className="toggle disc-tabs" role="tablist" aria-label="Discovery sections">
           {TABS.map((t) => (
             <button

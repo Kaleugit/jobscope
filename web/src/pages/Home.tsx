@@ -46,22 +46,6 @@ export function Home({
 
   return (
     <>
-      <section className="intro">
-        <div className="intro-brand">
-          <img
-            className="hero-mark"
-            src="/mark.jpg"
-            alt=""
-            width={112}
-            height={108}
-          />
-          <div className="hero-text">
-            <h1>{"<Jobscope>"}</h1>
-            <p className="hero-sub">{"//job application tool"}</p>
-          </div>
-        </div>
-      </section>
-
       <section className="block">
         <h2 className="block-label">{"//your resume"}</h2>
         <p className="block-note">

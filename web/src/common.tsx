@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ApplicationStatus } from "./api";
 
 export const STATUSES: ApplicationStatus[] = [
@@ -58,7 +58,7 @@ export function SkeletonList() {
  * The short "what this page does" line at the top of a page. Collapsible, and
  * the choice sticks per page: someone who closed it once is not shown it again.
  */
-export function PageIntro({ page, children }: { page: string; children: string }) {
+export function PageIntro({ page, children }: { page: string; children: ReactNode }) {
   const storageKey = `jobscope.intro.${page}`;
   const [open, setOpen] = useState(() => {
     try {

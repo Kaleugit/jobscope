@@ -29,12 +29,17 @@ interface Step {
   body: string;
 }
 
-// Same order as the pages: the tour starts where the person lands, the dashboard.
+// Same order as the header: the tour starts where the person lands, the dashboard.
 const STEPS: Step[] = [
   {
     label: "//dashboard",
     title: "upload your resume",
     body: "once. it shows which skills your saved jobs ask for and which you lack.",
+  },
+  {
+    label: "//discovery",
+    title: "find jobs",
+    body: "press run to collect remote tech jobs open to brazil, scored by how well they fit your resume. send the good ones to your wishlist.",
   },
   {
     label: "//applications",
@@ -45,11 +50,6 @@ const STEPS: Step[] = [
     label: "//cv-maker",
     title: "write for one job",
     body: "resume, cover letter, linkedin messages, e-mail and form answers. only when you ask.",
-  },
-  {
-    label: "//discovery",
-    title: "find jobs",
-    body: "press run to collect remote tech jobs open to brazil, scored by how well they fit your resume. send the good ones to your wishlist.",
   },
 ];
 
