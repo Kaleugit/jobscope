@@ -255,6 +255,7 @@ a:hover {
 }
 .nav-link.active {
   color: var(--text);
+  font-weight: 700;
 }
 
 .header-meta {
@@ -292,6 +293,27 @@ a:hover {
   padding-bottom: 18px;
 }
 
+/* The page's own title, and a section that opens and closes like about you. */
+.page-intro .skills-drawer > summary,
+.section-drawer > summary {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* An item's name (a message, the coverage report); its state stays regular. */
+.extra-drawer > summary,
+.item-drawer > summary {
+  color: var(--text);
+  font-weight: 700;
+}
+.page-intro .skills-drawer > summary .block-count,
+.section-drawer > summary .block-count,
+.extra-drawer > summary .match-detail,
+.item-drawer > summary .match-detail {
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .page-intro-copy {
   margin-top: 10px;
   color: var(--muted);
@@ -305,15 +327,18 @@ a:hover {
   padding: 28px 32px 36px;
 }
 
+/* Hierarchy, in weight: the page (intro title, active nav), each section's
+   title, each item's name. Notes and states stay regular and muted. */
 .block-label {
   margin: 0 0 20px;
   font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
+  font-weight: 700;
+  color: var(--text);
 }
 
 .block-count {
   color: var(--muted);
+  font-weight: 400;
 }
 
 .block-note {
@@ -675,6 +700,7 @@ textarea {
 .stat-value {
   font-size: 26px;
   line-height: 1.1;
+  font-weight: 700;
 }
 
 .stat-label {
@@ -692,7 +718,7 @@ textarea {
 .gap-title {
   margin: 0 0 6px;
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 700;
   color: var(--muted);
 }
 

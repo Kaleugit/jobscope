@@ -100,7 +100,7 @@ function AboutBlock({
 
   return (
     <section className="block">
-      <details className="skills-drawer">
+      <details className="skills-drawer section-drawer">
         <summary>
           <span className="drawer-marker" aria-hidden="true" />
           {"//about you"}

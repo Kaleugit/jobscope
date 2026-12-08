@@ -248,7 +248,7 @@ function DocsResult({
             {typeof entry.estimatedFill === "number" && ` · fills about ${entry.estimatedFill}% of one page.`}
           </p>
 
-          <details className="skills-drawer">
+          <details className="skills-drawer item-drawer">
             <summary>
               <span className="drawer-marker" aria-hidden="true" />
               coverage report
