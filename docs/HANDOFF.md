@@ -92,4 +92,4 @@ O deploy é o push na `main` (GitHub Actions + CDK).
 
 ## Nota para o agente
 
-A ferramenta Bash desta máquina decodifica escapes como `̀` e `\b` dentro dos comandos, inclusive em heredoc. Para editar código com barras invertidas, grave um script `.py` num arquivo com a ferramenta Write e rode com `python -I`, ou reescreva o arquivo inteiro com a ferramenta Write (a Edit também decodificou `\u0300`).
+A ferramenta Bash desta máquina decodifica escapes como `\u0300` e `\b` dentro dos comandos, inclusive em heredoc e em `sed`, e a ferramenta Edit também decodifica `\u`. Para escrever código com barras invertidas, grave um script `.py` com a ferramenta Write (que preserva o texto) e monte a barra com `chr(92)`, ou reescreva o arquivo inteiro com a Write.
