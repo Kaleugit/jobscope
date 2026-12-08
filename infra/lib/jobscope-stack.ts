@@ -24,6 +24,10 @@ import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations
 import { BlockPublicAccess, Bucket, HttpMethods } from "aws-cdk-lib/aws-s3";
 import {
   Distribution,
+  Function as CloudFrontFunction,
+  FunctionCode,
+  FunctionEventType,
+  FunctionRuntime,
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
@@ -38,6 +42,9 @@ import {
 import type { Construct } from "constructs";
 
 const WEB_DOMAIN = "jobscope.space";
+/** The address people use. The bare domain has no ALIAS at Spaceship, so it
+ *  redirects here through Spaceship's URL redirect. */
+const WEB_HOST = `www.${WEB_DOMAIN}`;
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -238,12 +245,30 @@ export class JobscopeStack extends Stack {
       "arn:aws:acm:us-east-1:118684035923:certificate/bbd572f8-4ef9-4f69-86cf-895a658484d0"
     );
 
+    // Any other host (the old *.cloudfront.net address, the bare domain) is
+    // sent to the www address, so there is one address to share and bookmark.
+    const canonicalHost = new CloudFrontFunction(this, "CanonicalHost", {
+      runtime: FunctionRuntime.JS_2_0,
+      code: FunctionCode.fromInline(`
+function handler(event) {
+  var request = event.request;
+  var host = request.headers.host ? request.headers.host.value : "";
+  if (host === "${WEB_HOST}") return request;
+  return {
+    statusCode: 301,
+    statusDescription: "Moved Permanently",
+    headers: { location: { value: "https://${WEB_HOST}" + request.uri } },
+  };
+}`),
+    });
+
     const distribution = new Distribution(this, "WebDistribution", {
-      domainNames: [WEB_DOMAIN, `www.${WEB_DOMAIN}`],
+      domainNames: [WEB_DOMAIN, WEB_HOST],
       certificate,
       defaultBehavior: {
         origin: S3BucketOrigin.withOriginAccessControl(webBucket),
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [{ function: canonicalHost, eventType: FunctionEventType.VIEWER_REQUEST }],
       },
       defaultRootObject: "index.html",
       // SPA: route everything back to index.html
@@ -299,7 +324,7 @@ export class JobscopeStack extends Stack {
       value: githubDeployRole.roleArn,
     });
     new CfnOutput(this, "ApiUrl", { value: httpApi.apiEndpoint });
-    new CfnOutput(this, "WebUrl", { value: `https://${WEB_DOMAIN}` });
+    new CfnOutput(this, "WebUrl", { value: `https://${WEB_HOST}` });
     new CfnOutput(this, "CloudFrontDomain", { value: distribution.distributionDomainName });
     new CfnOutput(this, "TableName", { value: table.tableName });
   }

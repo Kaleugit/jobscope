@@ -1,6 +1,6 @@
 # Jobscope
 
-**[Live app](https://d1kvuqf3mt7qda.cloudfront.net)** · Job application tracker with AI-powered skill-gap analytics, built entirely on AWS serverless.
+**[Live app](https://www.jobscope.space)** · Job application tracker with AI-powered skill-gap analytics, built entirely on AWS serverless.
 
 Paste the link of a job posting. An async pipeline reads the page, fills in company and role, and extracts the required skills. Upload your resume and the dashboard shows exactly which of those skills you are missing, ranked by how often the market asks for them. Then it writes a resume and a cover letter aimed at one specific posting.
 

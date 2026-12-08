@@ -11,7 +11,13 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
   - O dashboard mostra "what the ai reads about you".
 - **Alerta por e-mail removido.** Saíram `alerts.ts`, os campos de e-mail e limite dos settings, a permissão do SES na infra e a dependência `@aws-sdk/client-sesv2`. A identidade verificada no SES ficou na conta da AWS, sem uso. O script `put-settings.ts` saiu, porque o dashboard faz o que ele fazia.
 - **Demo com vagas na Discovery.** São vagas fictícias em `USER#<demo> / DEMOJOB#`, gravadas pelo `seed-demo.ts`, que também grava um run, os settings e um About You. A listagem lê essas vagas só para a conta demo, então ninguém mais as vê e nenhum run as pontua. **O seed ainda precisa rodar** depois deste deploy.
+- **Domínio: `https://www.jobscope.space`.** O domínio foi comprado na Spaceship, e o DNS também fica lá.
+  - A Spaceship não tem ALIAS para o domínio raiz, então `www` é o endereço principal (CNAME para o CloudFront). `jobscope.space` vai para o www pelo "URL redirect" da Spaceship (301, sem subdomínios).
+  - O certificado (ACM, us-east-1) foi pedido à mão e validado pelos dois CNAME `_…` na Spaceship. **Não apague esses CNAME**: a renovação automática depende deles.
+  - Uma CloudFront Function redireciona qualquer outro host, inclusive o antigo `d1kvuqf3mt7qda.cloudfront.net`, para o www.
 - **Interface.**
+  - O nome no cabeçalho abre um menu com `[?] how to use`, `[accounts]` (só o dono) e `[sign out]`. O link do github foi para o rodapé.
+  - O dashboard ganhou a descrição recolhível, e o About You é recolhível e tem `[delete]`.
   - Cabeçalho: o gato (48px) e "jobscope" ficam à esquerda, e a Discovery é a segunda página (também no onboarding).
   - O dono tem o link `[accounts]` ao lado do nome.
   - Na Discovery, `[settings]` fica ao lado de `[run]`.
