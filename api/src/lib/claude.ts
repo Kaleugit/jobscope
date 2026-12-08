@@ -81,6 +81,31 @@ export function textOf(message: Anthropic.Message): string {
 }
 
 /**
+ * Every page the model asked for and how it went: a failed fetch otherwise
+ * surfaces only as the model's own paraphrase of the error.
+ */
+function logFetches(feature: Feature, message: Anthropic.Message) {
+  for (const block of message.content as unknown as Record<string, unknown>[]) {
+    if (block.type === "server_tool_use" && block.name === "web_fetch") {
+      console.log(JSON.stringify({ msg: "web_fetch_request", feature, id: block.id, input: block.input }));
+    }
+    if (block.type === "web_fetch_tool_result") {
+      const content = (block.content ?? {}) as Record<string, unknown>;
+      console.log(
+        JSON.stringify({
+          msg: "web_fetch_result",
+          feature,
+          id: block.tool_use_id,
+          type: content.type,
+          errorCode: content.error_code,
+          url: content.url,
+        })
+      );
+    }
+  }
+}
+
+/**
  * One request that may use the web fetch tool. A server-tool turn can stop
  * with "pause_turn"; the conversation is sent back as is to let it finish.
  * Usage is summed over every round trip and logged once.
@@ -98,6 +123,7 @@ export async function createWithServerTools(
     total.fetches += message.usage.server_tool_use?.web_fetch_requests ?? 0;
     total.cost += costUsd(MODEL, message.usage);
     pendingSpend += costUsd(MODEL, message.usage);
+    logFetches(feature, message);
     if (message.stop_reason === "pause_turn" && round < 3) {
       messages.push({ role: "assistant", content: message.content });
       continue;

@@ -200,14 +200,17 @@ export async function extractJobInfo(input: {
     throw new Error("extractJobInfo needs a url or jdText");
   }
 
-  const prompt = input.url
-    ? `${RULES}\n\nJob posting URL (fetch it with the web_fetch tool): ${input.url}`
+  // Text already in hand (a job sent from Discovery) beats fetching the page:
+  // no tool, no failed fetch, a fraction of the tokens.
+  const fetchPage = !input.jdText?.trim();
+  const prompt = fetchPage
+    ?`${RULES}\n\nJob posting URL (fetch it with the web_fetch tool): ${input.url}`
     : `${RULES}\n\nJob description:\n${input.jdText!.slice(0, 20_000)}`;
 
   const message = await createWithServerTools("job-extract", {
     max_tokens: 4_000,
     output_config: { effort: "low" },
-    ...(input.url ? { tools: [WEB_FETCH_TOOL] } : {}),
+    ...(fetchPage ? { tools: [WEB_FETCH_TOOL] } : {}),
     messages: [{ role: "user", content: prompt }],
   });
   const text = textOf(message);
