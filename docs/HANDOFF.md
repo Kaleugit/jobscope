@@ -1,131 +1,90 @@
-# Handoff: estado em 2026-12-08
+# Handoff: estado em 2026-12-08 (fim do dia)
 
-Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOFF-discovery.md` (histórico da descoberta até 2026-11). Este arquivo resume a sessão de 2026-12-08, que preparou o Jobscope para testadores.
+Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOFF-discovery.md` (histórico da Discovery até 2026-11). Este arquivo descreve como o Jobscope está agora; o caminho até aqui está no `git log`.
 
-## Depois, na mesma data (tarde)
+Produção: **https://www.jobscope.space**. O deploy é o push na `main` (GitHub Actions + CDK, uns 3 minutos).
 
-- **Perfil único: currículo + About You, no dashboard.** O "detailed profile" do CV Maker (um .md por mercado, `MASTER#`) e o perfil dos settings da Discovery saíram. No lugar entrou o bloco `//about you`, logo abaixo do currículo: texto livre ou um .md carregado, um por conta (`USER#<ws> / ABOUT`, rotas `GET/PUT /profile/about`; salvar vazio apaga).
-  - A IA lê os dois juntos, montados na hora, sem chamada extra (`api/src/lib/about.ts`, `profileSource` em `cv-rules.ts`). Onde discordam, o About You vence.
-  - CV Maker e textos curtos: o PDF do currículo vai anexado e o About You vai no prompt. Basta um dos dois existir.
-  - Discovery: a nota usa o resumo do currículo mais o About You.
-  - O dashboard mostra "what the ai reads about you".
-- **Alerta por e-mail removido.** Saíram `alerts.ts`, os campos de e-mail e limite dos settings, a permissão do SES na infra e a dependência `@aws-sdk/client-sesv2`. A identidade verificada no SES ficou na conta da AWS, sem uso. O script `put-settings.ts` saiu, porque o dashboard faz o que ele fazia.
-- **Demo com vagas na Discovery.** São vagas fictícias em `USER#<demo> / DEMOJOB#`, gravadas pelo `seed-demo.ts`, que também grava um run, os settings e um About You. A listagem lê essas vagas só para a conta demo, então ninguém mais as vê e nenhum run as pontua. **O seed ainda precisa rodar** depois deste deploy.
-- **Domínio: `https://www.jobscope.space`.** O domínio foi comprado na Spaceship, e o DNS também fica lá.
-  - A Spaceship não tem ALIAS para o domínio raiz, então `www` é o endereço principal (CNAME para o CloudFront). `jobscope.space` vai para o www pelo "URL redirect" da Spaceship (301, sem subdomínios).
-  - O certificado (ACM, us-east-1) foi pedido à mão e validado pelos dois CNAME `_…` na Spaceship. **Não apague esses CNAME**: a renovação automática depende deles.
-  - Uma CloudFront Function redireciona qualquer outro host, inclusive o antigo `d1kvuqf3mt7qda.cloudfront.net`, para o www.
-- **Custo da IA no onboarding, não a cada clique.** A confirmação por botão saiu. O onboarding ganhou um passo final que não dá para pular: a IA custa dinheiro e cada conta tem um teto (sem dizer o valor), e a pessoa clica em "i understand and agree". O aceite fica no navegador (`jobscope.ai-agreed.<usuário>`), e quem já tinha visto o tour vê só esse passo. A demo não tem esse passo. `web/src/cost.ts` só barra a demo.
-- **Cover letter opcional.** O CV Maker tem dois botões: `generate resume` e `generate resume + cover letter`. É a mesma chamada, mas no modo "só currículo" o prompt não pede a carta e as checagens dela são puladas (`withLetter` no item `DOCS#` e na mensagem da fila; ausente = com carta). Um resultado sem carta ganha `[add cover letter]`.
-- **Nota curta do LinkedIn: até 200 caracteres.** O prompt pede 190, e o servidor confere: acima de 200, pede uma versão mais curta uma vez (`LINKEDIN_SHORT_LIMIT` em `extras.ts`).
-- **Mensagens ao recrutador** seguem o método de https://preply.com/en/blog/message-recruiter-linkedin/ (`SPECS` em `extras.ts`). A nota curta vai com o pedido de conexão: saudação, um gancho tirado da vaga, o cargo e um motivo. A média vai depois do aceite: sem "thanks for connecting", as prioridades do recrutador, o currículo em PDF e um pedido claro. A IA nunca inventa conexão em comum, grupo, evento ou artigo. A tela lembra o follow-up depois de 3 dias úteis.
-- **Finlândia só para o dono.** O mercado `fin` some da tela dos testadores, e o servidor o recusa para eles (`marketFor` em `applications.ts`).
-- **Login:** frase "discover, apply and track remote tech jobs."
-- **Voz humana nos textos enviados** (`api/src/lib/human-voice.ts`). O código confere cada mensagem, e-mail e resposta: travessão (—), meia-risca ou hífen entre espaços, e frases típicas de IA (lista em inglês e português). Se achar algo, pede uma reescrita com a lista exata (log `extra_rewrite`); travessão que sobrar vira vírgula, então nunca chega ao texto final. A cover letter também é barrada por meia-risca ou hífen entre espaços.
-- **Teto de gasto determinístico em toda chamada** (`createMessage` em `api/src/lib/claude.ts`, a única forma de chamar o Claude).
-  - Cada worker diz para quem cobra (`chargeTo`). Toda chamada lê o gasto da conta antes e recusa no teto (`BudgetExhausted`, sem nova tentativa). Depois, soma o custo na hora.
-  - Um laço ou uma nova tentativa da fila param no teto, no máximo uma chamada depois dele (teste em `budget-guard.test.ts`).
-  - As mensagens da fila levam `username`. As antigas, sem ele, usam o teto padrão.
-  - O dono não tem teto até definir um na página de contas (`[budget]` na linha dele; `ownerBudget` em `access.ts`).
-- **Vagas lidas pela URL guardam o texto da página** (`pageText` em `JobInfo`, salvo em `jdText`): o CV Maker e os textos não buscam a página de novo.
-- **Busca de página malformada:** o modelo às vezes manda `{"params":{"url":...}}` ao `web_fetch`, que recusa com `invalid_tool_input`. `createWithServerTools` refaz o pedido inteiro uma vez quando isso acontece.
-- **Currículo:** a geração esgotou 16k tokens de saída duas vezes. Agora tem 32k e esforço `low`.
-- **Regras do currículo sincronizadas com `~/dev/latam-cv-maker`** (SKILL.md e ats-guidelines.md de 06/12, padrão americano). Entraram: skills antes da experiência em vaga técnica, linha de cargo Harvard (`EMPRESA | Cargo | Local`), linha "Technologies & Tools", ordem cronológica reversa estrita, resumo de 3 a 4 frases, fórmula e quantidade de bullets, competências em vez de inventário, teste do perfil falso, projeto com link, fuso e telefone internacional no currículo em inglês, idiomas por palavra. O que é só do dono (Record/Disney, dados de contato) ficou de fora: vai no about you dele.
-- **Interface.**
-  - O nome no cabeçalho abre um menu com `[?] how to use`, `[accounts]` (só o dono) e `[sign out]`. O link do github foi para o rodapé.
-  - O dashboard ganhou a descrição recolhível, e o About You é recolhível e tem `[delete]`.
-  - Cabeçalho: o gato (48px) e "jobscope" ficam à esquerda, e a Discovery é a segunda página (também no onboarding).
-  - O dono tem o link `[accounts]` ao lado do nome.
-  - Na Discovery, `[settings]` fica ao lado de `[run]`.
-  - O rodapé diz "Kaleu.dev".
+## Contas, acesso e custo
 
-## O que mudou nesta sessão (manhã)
+- **Dono (`kaleu`):** tudo. Sem teto até ele definir um na própria linha da página de contas (`[budget]`; `ownerBudget` em `api/src/lib/access.ts`). Só ele vê `[accounts]` (`#/dev99`), a lista de empresas ATS e o mercado da Finlândia.
+- **Testador:** tudo, até um teto em dólar (US$ 3 por padrão), somado em `USER#<ws> / USAGE`.
+- **Demo (`user1` ou role `demo`):** só leitura; o servidor recusa tudo que não for GET. Dados fictícios do Sam Rivera, gravados por `api/scripts/seed-demo.ts` (já rodado em 2026-12-08). As vagas da Discovery da demo ficam em `USER#<demo> / DEMOJOB#` e só a demo as vê.
+- **Teto determinístico.** `createMessage` em `api/src/lib/claude.ts` é a única forma de chamar o Claude. Cada worker diz para quem cobra (`chargeTo`). Toda chamada lê o gasto da conta antes, recusa no teto (`BudgetExhausted`, sem nova tentativa) e soma o custo assim que termina. Um laço ou um retry param no teto, no máximo uma chamada depois dele (`api/test/budget-guard.test.ts`). As mensagens da fila levam `username`.
+- **Custo explicado uma vez, no onboarding.** Não há confirmação por clique. O último passo do onboarding diz que a IA custa e que há teto (sem o valor). Ele não dá para pular: é preciso clicar em "i understand and agree". O aceite fica no navegador (`jobscope.ai-agreed.<usuário>`). `web/src/cost.ts` só barra a demo.
+- **O menu do nome** (cabeçalho) mostra o gasto da conta: "ai spent so far: US$ x of y". Também tem `[?] how to use`, `[accounts]` (só o dono) e `[sign out]`.
+- **Chave vencida** (`api/src/lib/ai-key.ts`): na primeira recusa 401/403 aparece um aviso em todas as páginas, e as rotas de IA respondem 503. O dono não quer aviso antes de vencer.
 
-**LLM: Gemini saiu, Claude Haiku entrou.**
-- Todo LLM passa por `api/src/lib/claude.ts`. O modelo é `claude-haiku-5-5` (troca pela env `ANTHROPIC_MODEL`).
-- Cada chamada imprime no CloudWatch uma linha `llm_usage` com tokens e custo em dólar.
-- Páginas de vaga são lidas com a ferramenta `web_fetch` (no máximo 1 busca). Currículo em PDF vai como documento; DOCX é convertido em texto com `mammoth`.
-- A nota da descoberta usa saída estruturada (`api/src/discovery/llm.ts`, `judge.ts`).
-- Secret no GitHub: `ANTHROPIC_API_KEY`. O `GEMINI_API_KEY` foi apagado.
+## Perfil: currículo + About You
 
-**Chave vencida (`api/src/lib/ai-key.ts`).**
-- Não há data de validade configurada.
-- Na primeira vez que o Claude recusa a chave (401 ou 403), o worker grava `SYSTEM#AI / KEY_REJECTED` com um hash da chave.
-- A partir daí, todas as páginas mostram "the claude api key expired. contact the developer for a new key." e as rotas de IA respondem 503.
-- Publicar uma chave nova limpa sozinho, porque o hash muda.
-- O dono pediu explicitamente: **nenhum aviso antes de vencer**.
+- O currículo sobe só no dashboard. Logo abaixo fica o `//about you` (recolhível): texto livre ou um `.md`, um por conta (`USER#<ws> / ABOUT`, `GET/PUT /profile/about`; salvar vazio apaga).
+- A IA lê os dois juntos, montados na hora (`api/src/lib/about.ts`, `profileSource` em `cv-rules.ts`). Onde discordam, o About You vence. O dashboard mostra "what the ai reads about you".
+- Não existe mais "detailed profile" por mercado nem perfil nos settings da Discovery.
 
-**Coleta só pelo botão run.** Os agendamentos das 07:00 e 13:00 saíram da infra. As janelas hoje/24h/48h/7d viraram o filtro "published" no painel.
+## Discovery
 
-**Nova fonte: Y Combinator** (`api/src/discovery/sources/ycombinator.ts`).
-- Não há API. O código lê o JSON embutido (`data-page`) de 6 listagens públicas e a página de cada vaga, e o `robots.txt` permite.
-- Descarta vagas "US citizen/visa only", a menos que a localização cite o Brasil (o campo vem errado às vezes).
-- Expande códigos de país ("IN" vira "India"); "CA" em "San Francisco, CA, US" fica como Califórnia.
-- O volume é baixo: a maioria das vagas do YC é só para os EUA.
+- Coleta só pelo botão run (seis job boards, mais as empresas ATS do dono). Vagas compartilhadas (`DISC#`); nota, settings e runs por pessoa (ADR 0003). Uma coleta de menos de 30 minutos é reaproveitada.
+- A nota compara a vaga com o resumo do currículo mais o About You. Só vagas de tecnologia.
+- Na tela, `[settings]` fica ao lado de `[run]`. As abas jobs/review/runs ficam embaixo. Settings tem só "show from score" e "my years". O alerta por e-mail (SES) foi removido.
 
-**Descoberta por pessoa (ADR 0003).**
-- As vagas são compartilhadas (`DISC#`). A avaliação, as configurações e os runs são de cada pessoa (`USER#<ws>`: `DEVAL#`, `DSETTINGS`, `DRUN#`).
-- A barreira de experiência e a nota são pessoais. A nota usa o perfil escrito em settings ou, se vazio, o resumo do currículo (`Profile.adherence`, gerado no upload).
-- O run é cobrado do teto de quem apertou, conferido antes de cada lote de 8 vagas.
-- Uma coleta de menos de 30 minutos é reaproveitada pelo run seguinte, de qualquer pessoa.
-- Continuam só do dono: a lista de empresas ATS e o alerta por e-mail.
-- Continua só para vagas de tecnologia: o filtro de área é compartilhado.
+## Applications
 
-**Contas e permissões (`api/src/lib/access.ts`).**
-- Dono (`kaleu`): tudo, sem limite.
-- Testador: tudo, até um teto de US$ 3 em gasto real, somado em `USER#<ws> / USAGE`.
-- Demo (`user1`, ou role `demo`): só leitura. O servidor recusa qualquer rota que não seja GET, e o front avisa.
-- A página de contas fica em `#/dev99`, só para o dono: lá se cria testador ou demo, se vê o gasto e se muda o teto.
+- Colar um link: o Claude lê a página (`web_fetch`, no máximo 1 busca) e extrai empresa, cargo e skills. **O texto da página fica salvo na vaga** (`jdText`), e o CV Maker não busca de novo. Uma vaga vinda da Discovery já traz o texto e não busca nada.
+- O modelo às vezes chama o `web_fetch` com `{"params":{"url":...}}`, e a ferramenta recusa (`invalid_tool_input`). `createWithServerTools` refaz o pedido inteiro uma vez, e os prompts dizem o formato exato. Cada busca é registrada no log (`web_fetch_request` / `web_fetch_result`).
+- Uma leitura que falhou mostra "try again" (`POST /applications/{id}/analyze`).
 
-**CV Maker.**
-- Organizado por vaga, com o botão `[cv-maker]` em cada application.
-- Currículo e cover letter só com download: o PDF sai pelo diálogo de impressão do navegador, com texto real que o ATS lê; o DOCX é gerado no navegador (`web/src/docx-export.ts`, carregado só ao clicar).
-- Textos curtos (`api/src/lib/extras.ts`, assíncronos pela fila SQS): LinkedIn curto e médio, e-mail, e respostas a perguntas do formulário. Ficam em `EXTRA#<appId>#...`.
-- A cover letter pode ser copiada ou baixada em `.txt`.
+## CV Maker
 
-**Confirmação de custo.** (Substituída na tarde de 2026-12-08: veja acima.)
+- Dois botões: `generate resume` ou `generate resume + cover letter` (`withLetter`; ausente = com carta). Um resultado sem carta tem `[add cover letter]`. `[regenerate]` mantém o modo escolhido.
+- A geração leva de 1 a 3 minutos (a tela avisa). Usa 32k tokens de saída, esforço `low` e streaming: sem streaming, o SDK recusa a chamada acima de uns 21k tokens. **Currículo e textos não têm retry pela fila:** se falharem, o erro aparece na hora.
+- Regras do currículo (`api/src/lib/cv-rules.ts`) sincronizadas com `~/dev/latam-cv-maker` (SKILL.md e ats-guidelines.md de 06/12, padrão americano): skills antes da experiência em vaga técnica, linha de cargo `EMPRESA | Cargo | Local`, "Technologies & Tools", ordem cronológica reversa estrita, resumo de 3 a 4 frases, bullets com número sem estimar, competências em vez de inventário, teste do perfil falso, projeto com link, fuso e telefone internacional em inglês. O que é só do dono (Record/Disney, contatos) fica no about you dele.
+- PDF pelo diálogo de impressão, com margem de página zero: o navegador não imprime data, título nem endereço. DOCX gerado no navegador.
+- **Mercado Finlândia só para o dono** (tela e servidor, `marketFor` em `applications.ts`). Testadores escrevem sempre para latam/remote.
+- Textos (`api/src/lib/extras.ts`), cada um num bloco recolhível: LinkedIn curto (até 200 caracteres, conferido no servidor), LinkedIn médio, e-mail e perguntas de formulário.
+  - As mensagens seguem https://preply.com/en/blog/message-recruiter-linkedin/. A nota curta vai com o pedido de conexão; a média vai depois do aceite. A IA não inventa conexão em comum, grupo, evento nem artigo.
+  - **Voz humana, checada em código** (`api/src/lib/human-voice.ts`): travessão, meia-risca ou hífen entre espaços e uma lista de frases típicas de IA (inglês e português). O texto volta para reescrita com a lista exata (log `extra_rewrite`). Travessão que sobrar vira vírgula.
 
-**Interface.**
-- O onboarding tem 4 cards: dashboard, applications, cv-maker, discovery.
-- Cada página, menos o dashboard, tem no topo uma explicação curta que dá para recolher (`PageIntro` em `web/src/common.tsx`).
-- O dashboard ficou com o logo centralizado e o subtítulo `//job application tool`.
-- O currículo tem um lugar só de upload, o dashboard. O markdown opcional do CV Maker agora se chama "detailed profile".
+## Interface
 
-## Estado da produção
+- Cabeçalho: gato (48px) + "jobscope" à esquerda; ordem dashboard, discovery, applications, cv-maker. O github fica no rodapé ("developed by Kaleu.dev ® 2026 · github").
+- Toda página tem no topo uma descrição curta recolhível (`PageIntro`). O login tem a frase "discover, apply and track remote tech jobs."
+- Hierarquia por negrito: item ativo do menu e título da página, títulos de seção (`.block-label`), nome de cada item recolhível. Notas e estados ficam normais e cinza.
+- **Verde-limão (`--lime`, #c5f82a) é o único destaque:** `//` do menu ativo, cursor e mensagens de sucesso, notas 80+ e `[wishlist]` na Discovery, rótulo do onboarding, frase do login (peso 300) e o gasto no menu do nome. Usar com parcimônia.
 
-- Em 2026-12-08 o banco foi zerado, menos as contas (`kaleu`, `user1`), a demo e a lista de empresas ATS (contadores zerados). O bucket de currículos foi esvaziado.
-- O dono precisa subir o currículo de novo, e o perfil que ele tinha em settings da Discovery foi apagado junto.
-- A demo tem dados fictícios do candidato Sam Rivera: `api/scripts/seed-demo.ts`, que pode rodar de novo a qualquer momento e só troca os itens da demo.
+## Domínio e infra
 
-## Custos medidos (Haiku)
+- `www.jobscope.space` é o endereço principal (CNAME na Spaceship para o CloudFront). `jobscope.space` vai para o www pelo "URL redirect" da Spaceship (301, sem subdomínios). A Spaceship não tem ALIAS. Uma CloudFront Function manda qualquer outro host (inclusive `d1kvuqf3mt7qda.cloudfront.net`) para o www.
+- Certificado ACM (us-east-1) pedido à mão e validado pelos dois CNAME `_…` na Spaceship. **Não apague esses CNAME**: a renovação depende deles. O ARN está fixo em `infra/lib/jobscope-stack.ts`.
+- A página de contas lê o scan inteiro, com paginação. Um scan sem paginação escondia contas novas.
+- Segredos só nos GitHub Secrets (`ANTHROPIC_API_KEY`, `HIMALAYAS_API_KEY`, `REBASE_API_TOKEN`, `TOKEN_SECRET`). O histórico do repo foi varrido em 2026-12-08: nenhuma chave.
 
-- **Adicionar vaga por URL:** US$ 0,003, medido com 2 buscas da página, antes do limite de 1.
-- **Nota da descoberta:** US$ 0,00014 por uma vaga; um lote de 8 deve ficar perto de US$ 0,003. O teto por run é de 30 lotes (`DISCOVERY_MAX_LLM_CALLS`).
-- **Upload de currículo, geração de currículo e cover letter, e textos curtos:** ainda não medidos. Medir pelos `llm_usage` no CloudWatch e preencher `estimate` em `web/src/cost.ts`.
+## Custos medidos (Haiku, pelos `llm_usage` no CloudWatch)
 
-## Pendências e ideias
+- Ler vaga pela URL: cerca de US$ 0,0025. Pelo texto (vinda da Discovery): cerca de US$ 0,0005.
+- Ler currículo: cerca de US$ 0,0009.
+- Nota da Discovery: cerca de US$ 0,003 por lote de 8 (teto de 30 lotes por run, `DISCOVERY_MAX_LLM_CALLS`).
+- Texto curto: de US$ 0,005 a 0,017. O valor alto era de quando a página ainda era buscada a cada texto (até 150k tokens de entrada). Com o texto salvo, deve cair.
+- Currículo: ainda não medido depois das correções. As tentativas que falharam custaram US$ 0,016 cada.
 
-1. **Testar o fluxo completo em produção depois do deploy.** Nada foi visto no navegador nesta sessão. Pontos para conferir:
-   - upload de currículo (gera o resumo);
-   - run da Discovery como dono e como testador;
-   - wishlist, CV Maker (gerar, baixar PDF e DOCX, textos curtos);
-   - a conta demo bloqueada;
-   - o teto acabando.
-2. **Rodar o `seed-demo.ts`** para a demo ganhar as vagas da Discovery e o About You. O código já está pronto.
-3. **Medir o custo** de cada ação pelos `llm_usage` no CloudWatch. Não há mais estimativa na tela.
-4. **Abrir a descoberta para outras áreas** (o exemplo foi um advogado) exige um filtro de área pessoal e fontes novas. Ficou para depois.
-5. **PDF com download direto**, em vez do diálogo de impressão, exigiria um Chromium no Lambda. Não foi feito de propósito.
+## Pendências
+
+1. **Ver um currículo gerado de ponta a ponta** com as regras novas (streaming, 32k, só currículo e com carta). Conferir a duração, o custo no log e se cabe em uma página. O último PDF do dono saiu com 2 páginas ("1/2"), com um bloco empurrado para a página 2.
+2. **Decisão do dono, em aberto:** a pesquisa dele (`~/dev/latam-cv-maker/docs/abordagem-recrutadores.txt`) diz para **não anexar o currículo** no primeiro contato (mandar o link do portfólio) e fazer o follow-up depois de **uma semana**. As mensagens atuais seguem o artigo da Preply: anexar o PDF e follow-up depois de 3 dias úteis. Perguntar qual vale.
+3. Medir o custo de cada ação depois das correções.
+4. Abrir a Discovery para outras áreas (filtro de área pessoal e fontes novas): depois.
+5. PDF com download direto exigiria um Chromium no Lambda: não foi feito de propósito.
 
 ## Comandos úteis
 
 ```bash
 npm run typecheck && npm test && npm run build --workspace web   # o mesmo que o CI roda
-# a tabela: aws cloudformation describe-stacks --stack-name JobscopeStack --region us-east-1 (saída TableName)
+# tabela: JobscopeStack-ApplicationsE04DA868-1JBXPOI0KFG2Q (saída TableName da stack)
 TABLE_NAME=<tabela> AWS_REGION=us-east-1 npx tsx api/scripts/seed-demo.ts [--dry-run]
+# logs: /aws/lambda/JobscopeStack-AnalyzeFn..., ...-ApiFn..., ...-DiscoveryFn... (filtre por llm_usage, web_fetch, ERROR)
 ```
 
-O deploy é o push na `main` (GitHub Actions + CDK).
+## Notas para o agente
 
-## Nota para o agente
-
-A ferramenta Bash desta máquina decodifica escapes como `\u0300` e `\b` dentro dos comandos, inclusive em heredoc e em `sed`, e a ferramenta Edit também decodifica `\u`. Para escrever código com barras invertidas, grave um script `.py` com a ferramenta Write (que preserva o texto) e monte a barra com `chr(92)`, ou reescreva o arquivo inteiro com a Write.
+- A ferramenta Bash desta máquina decodifica escapes como `̀` e `\b` dentro dos comandos, inclusive em heredoc e em `sed`, e a ferramenta Edit também decodifica `\u`. Para código com barras invertidas, grave um script `.py` com a ferramenta Write (que preserva o texto) e use strings cruas, ou reescreva o arquivo inteiro com a Write.
+- No Git Bash, comandos `aws logs` com caminho `/aws/...` precisam de `MSYS_NO_PATHCONV=1`.
+- O modo automático bloqueia escrita no banco de produção (por exemplo, o `seed-demo.ts`): peça ao dono para rodar com `!`.
+- O dono pede deploy depois de cada leva e testa em produção. Ele prefere textos de interface curtos, em inglês minúsculo, e explicações em português.
