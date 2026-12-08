@@ -192,12 +192,12 @@ export default function App() {
     }
   }
 
-  async function onGenerateDocs(applicationId: string) {
+  async function onGenerateDocs(applicationId: string, withLetter: boolean) {
     if (!allowAi()) return;
     setGenerating(applicationId);
     setError("");
     try {
-      await api.generateDocs(applicationId, market);
+      await api.generateDocs(applicationId, market, withLetter);
       await refresh();
     } catch (e) {
       setError((e as Error).message);

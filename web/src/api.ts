@@ -76,6 +76,8 @@ export interface GeneratedDocs {
   lang?: string;
   recipient?: string;
   resumeHtml?: string;
+  /** False when only the resume was asked for. Absent on older entries: a letter. */
+  withLetter?: boolean;
   coverLetterHtml?: string;
   coverLetterText?: string;
   angle?: string;
@@ -322,10 +324,10 @@ export const api = {
 
   docs: () => request<GeneratedDocs[]>("/docs"),
 
-  generateDocs: (applicationId: string, market: Market, lang?: string) =>
+  generateDocs: (applicationId: string, market: Market, withLetter: boolean, lang?: string) =>
     request<GeneratedDocs>("/docs", {
       method: "POST",
-      body: JSON.stringify({ applicationId, market, lang }),
+      body: JSON.stringify({ applicationId, market, withLetter, lang }),
     }),
 
   deleteDocs: (applicationId: string) =>

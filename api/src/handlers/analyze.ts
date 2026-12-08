@@ -58,6 +58,8 @@ interface DocsMessage {
   applicationId: string;
   market: Market;
   lang?: string;
+  /** Absent on messages from before the letter became optional: a letter. */
+  withLetter?: boolean;
 }
 
 interface ExtraMessage {
@@ -258,8 +260,10 @@ async function buildDocuments(message: DocsMessage) {
     throw new Error("upload your resume or write about you in //dashboard first");
   }
 
+  const withLetter = message.withLetter !== false;
   const prompt = buildGenerationPrompt({
     hasResume: Boolean(sourceFile),
+    withLetter,
     aboutYou: about?.content,
     market: message.market,
     jobUrl: app.url,
@@ -278,6 +282,7 @@ async function buildDocuments(message: DocsMessage) {
   for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt++) {
     const candidate = await generateDocs(prompt, feedback, sourceFile, {
       fetchUrl: !app.jdText && Boolean(app.url),
+      withLetter,
     });
     const problems: string[] = [];
 
@@ -294,9 +299,9 @@ async function buildDocuments(message: DocsMessage) {
     const resumeFill = Math.round(
       (estimateHeightPx(candidate.resumeBodyHtml) / PAGE_USABLE_PX) * 100
     );
-    const letterFill = Math.round(
-      (estimateHeightPx(candidate.coverLetterBodyHtml) / PAGE_USABLE_PX) * 100
-    );
+    const letterFill = withLetter
+      ? Math.round((estimateHeightPx(candidate.coverLetterBodyHtml) / PAGE_USABLE_PX) * 100)
+      : 0;
     fill = Math.max(resumeFill, letterFill);
 
     if (resumeFill > 100) {
@@ -342,18 +347,20 @@ async function buildDocuments(message: DocsMessage) {
         title: `${name} · ${app.company}`,
         body: docs.resumeBodyHtml,
       }),
-      coverLetterHtml: compose({
-        lang: docs.lang,
-        title: `${letterName} · ${app.company}`,
-        body: docs.coverLetterBodyHtml,
-      }),
-      coverLetterText: docs.coverLetterText,
+      coverLetterHtml: withLetter
+        ? compose({
+            lang: docs.lang,
+            title: `${letterName} · ${app.company}`,
+            body: docs.coverLetterBodyHtml,
+          })
+        : undefined,
+      coverLetterText: withLetter ? docs.coverLetterText : undefined,
       angle: docs.angle,
       cut: docs.cut,
       keywordsCovered: docs.keywordsCovered,
       gapsHeLacks: docs.gapsHeLacks,
       gapsNoRoom: docs.gapsNoRoom,
-      warnings: voiceWarnings(docs.coverLetterBodyHtml),
+      warnings: withLetter ? voiceWarnings(docs.coverLetterBodyHtml) : [],
       estimatedFill: fill,
     },
     "done"

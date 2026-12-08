@@ -203,6 +203,8 @@ export function profileSource(hasResume: boolean, aboutYou?: string): string {
 export function buildGenerationPrompt(input: {
   /** True when the resume is attached to the message. */
   hasResume: boolean;
+  /** False: only the resume is written, no cover letter. */
+  withLetter: boolean;
   /** What the person wrote about themselves ("about you"), when there is any. */
   aboutYou?: string;
   market: "latam" | "fin";
@@ -216,13 +218,15 @@ export function buildGenerationPrompt(input: {
   langOverride?: string;
 }): string {
   return [
-    "You write a resume and a cover letter targeted at one specific job posting.",
+    input.withLetter
+      ? "You write a resume and a cover letter targeted at one specific job posting."
+      : "You write a resume targeted at one specific job posting. Do NOT write a cover letter: return coverLetterBodyHtml and coverLetterText as empty strings, and ignore every rule below about the letter.",
     INVARIANTS,
     JOB_ANALYSIS,
     ATS_GUIDELINES,
     VOICE,
     RESUME_SPEC,
-    LETTER_SPEC,
+    input.withLetter ? LETTER_SPEC : "",
     input.market === "fin" ? MARKET_FIN : MARKET_LATAM,
     OUTPUT_CONTRACT,
     `TODAY: ${input.today}`,

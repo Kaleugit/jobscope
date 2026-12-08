@@ -901,6 +901,12 @@ textarea {
   gap: 14px;
 }
 
+.doc-generate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .doc-angle {
   margin: 0;
 }

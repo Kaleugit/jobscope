@@ -47,6 +47,7 @@ describe("profileSource", () => {
   it("ends the generation prompt", () => {
     const prompt = buildGenerationPrompt({
       hasResume: true,
+      withLetter: true,
       aboutYou: "Notes.",
       market: "latam",
       company: "Acme",
@@ -56,5 +57,14 @@ describe("profileSource", () => {
     });
     expect(prompt.trimEnd().endsWith("WRITTEN BY THE CANDIDATE:\nNotes.")).toBe(true);
     expect(prompt).not.toMatch(/master profile/i);
+  });
+
+  it("leaves the letter out when only the resume is asked for", () => {
+    const base = { hasResume: true, market: "latam" as const, company: "Acme", role: "Engineer", requiredSkills: [], today: "2026-12-08" };
+    const both = buildGenerationPrompt({ ...base, withLetter: true });
+    const resumeOnly = buildGenerationPrompt({ ...base, withLetter: false });
+    expect(both).toContain("COVER LETTER. Four short paragraphs");
+    expect(resumeOnly).not.toContain("COVER LETTER. Four short paragraphs");
+    expect(resumeOnly).toContain("Do NOT write a cover letter");
   });
 });

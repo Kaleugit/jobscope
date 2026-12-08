@@ -407,6 +407,8 @@ async function generateDocuments(pk: string, workspace: string, body: Record<str
   }
   if (!(await hasProfile(pk, profile))) return json(409, { error: NO_PROFILE });
 
+  // The cover letter is optional; older clients that do not say get one.
+  const withLetter = body.withLetter !== false;
   const now = new Date().toISOString();
   const item = {
     pk,
@@ -415,6 +417,7 @@ async function generateDocuments(pk: string, workspace: string, body: Record<str
     company: app.company,
     role: app.role,
     market,
+    withLetter,
     status: "pending" as const,
     createdAt: now,
     updatedAt: now,
@@ -430,6 +433,7 @@ async function generateDocuments(pk: string, workspace: string, body: Record<str
           workspace,
           applicationId,
           market,
+          withLetter,
           lang: typeof body.lang === "string" ? body.lang : undefined,
         }),
       })

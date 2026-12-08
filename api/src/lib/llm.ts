@@ -148,7 +148,7 @@ export async function generateDocs(
   prompt: string,
   feedback?: string,
   sourceFile?: { base64: string; mimeType: string },
-  options: { fetchUrl?: boolean } = {}
+  options: { fetchUrl?: boolean; withLetter?: boolean } = {}
 ): Promise<GeneratedDocs> {
   const content: Anthropic.ContentBlockParam[] = [];
   if (sourceFile) content.push(await fileBlock(sourceFile.base64, sourceFile.mimeType));
@@ -174,7 +174,8 @@ export async function generateDocs(
 
   const resumeBodyHtml = str(parsed.resumeBodyHtml);
   const coverLetterBodyHtml = str(parsed.coverLetterBodyHtml);
-  if (!resumeBodyHtml || !coverLetterBodyHtml) {
+  const withLetter = options.withLetter !== false;
+  if (!resumeBodyHtml || (withLetter && !coverLetterBodyHtml)) {
     throw new Error("LLM response missing one of the document fragments");
   }
 
@@ -182,8 +183,8 @@ export async function generateDocs(
     lang: str(parsed.lang) || "en",
     recipient: str(parsed.recipient) || undefined,
     resumeBodyHtml,
-    coverLetterBodyHtml,
-    coverLetterText: str(parsed.coverLetterText),
+    coverLetterBodyHtml: withLetter ? coverLetterBodyHtml : "",
+    coverLetterText: withLetter ? str(parsed.coverLetterText) : "",
     angle: str(parsed.angle) || undefined,
     cut: arr(parsed.cut),
     keywordsCovered: arr(parsed.keywordsCovered),

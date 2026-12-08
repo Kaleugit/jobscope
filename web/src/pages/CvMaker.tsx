@@ -21,7 +21,7 @@ interface CvMakerProps {
   generating: string | null;
   onFocus: (applicationId: string) => void;
   onMarketChange: (market: Market) => void;
-  onGenerate: (applicationId: string) => void;
+  onGenerate: (applicationId: string, withLetter: boolean) => void;
   onDeleteDocs: (applicationId: string) => void;
   onRequestExtra: (applicationId: string, kind: ExtraKind, question?: string) => Promise<boolean>;
   onDeleteExtra: (id: string) => void;
@@ -131,9 +131,10 @@ function DocsResult({
   entry: GeneratedDocs;
   market: Market;
   generating: string | null;
-  onRegenerate: () => void;
+  onRegenerate: (withLetter: boolean) => void;
   onDelete: () => void;
 }) {
+  const hasLetter = entry.withLetter !== false;
   return (
     <div className="cv-result">
       <div className="profile-file">
@@ -166,10 +167,21 @@ function DocsResult({
               </button>
             </>
           )}
+          {!hasLetter && entry.status !== "pending" && (
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={() => onRegenerate(true)}
+              disabled={generating !== null}
+              title="writes the resume again, now with a cover letter"
+            >
+              [add cover letter]
+            </button>
+          )}
           <button
             type="button"
             className="ghost-btn"
-            onClick={onRegenerate}
+            onClick={() => onRegenerate(hasLetter)}
             disabled={generating !== null}
           >
             {generating === entry.applicationId ? (
@@ -296,7 +308,7 @@ function DocsResult({
 }
 
 const MESSAGES: { kind: Exclude<ExtraKind, "answer">; label: string; note: string; limit?: number }[] = [
-  { kind: "linkedin-short", label: "linkedin, short", note: "connection request note, up to 300 characters", limit: 300 },
+  { kind: "linkedin-short", label: "linkedin, short", note: "connection request note, up to 200 characters", limit: 200 },
   { kind: "linkedin-medium", label: "linkedin, medium", note: "direct message or inmail, two or three short paragraphs" },
   { kind: "email", label: "e-mail", note: "application e-mail with subject line" },
 ];
@@ -540,28 +552,40 @@ export function CvMaker({
           <section className="block">
             <h2 className="block-label">{"//resume and cover letter"}</h2>
             {!entry && (
-              <button
-                type="button"
-                className="boxed-btn"
-                onClick={() => onGenerate(selected.id)}
-                disabled={generating !== null}
-              >
+              <div className="doc-generate">
                 {generating === selected.id ? (
-                  <>
+                  <p className="pipeline-status">
                     generating
                     <Dots />
-                  </>
+                  </p>
                 ) : (
-                  "generate resume + cover letter"
+                  <>
+                    <button
+                      type="button"
+                      className="boxed-btn"
+                      onClick={() => onGenerate(selected.id, false)}
+                      disabled={generating !== null}
+                    >
+                      generate resume
+                    </button>
+                    <button
+                      type="button"
+                      className="boxed-btn"
+                      onClick={() => onGenerate(selected.id, true)}
+                      disabled={generating !== null}
+                    >
+                      generate resume + cover letter
+                    </button>
+                  </>
                 )}
-              </button>
+              </div>
             )}
             {entry && (
               <DocsResult
                 entry={entry}
                 market={market}
                 generating={generating}
-                onRegenerate={() => onGenerate(entry.applicationId)}
+                onRegenerate={(withLetter) => onGenerate(entry.applicationId, withLetter)}
                 onDelete={() => onDeleteDocs(entry.applicationId)}
               />
             )}

@@ -16,6 +16,8 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
   - O certificado (ACM, us-east-1) foi pedido à mão e validado pelos dois CNAME `_…` na Spaceship. **Não apague esses CNAME**: a renovação automática depende deles.
   - Uma CloudFront Function redireciona qualquer outro host, inclusive o antigo `d1kvuqf3mt7qda.cloudfront.net`, para o www.
 - **Custo da IA no onboarding, não a cada clique.** A confirmação por botão saiu. O onboarding ganhou um passo final que não dá para pular: a IA custa dinheiro e cada conta tem um teto (sem dizer o valor), e a pessoa clica em "i understand and agree". O aceite fica no navegador (`jobscope.ai-agreed.<usuário>`), e quem já tinha visto o tour vê só esse passo. A demo não tem esse passo. `web/src/cost.ts` só barra a demo.
+- **Cover letter opcional.** O CV Maker tem dois botões: `generate resume` e `generate resume + cover letter`. É a mesma chamada, mas no modo "só currículo" o prompt não pede a carta e as checagens dela são puladas (`withLetter` no item `DOCS#` e na mensagem da fila; ausente = com carta). Um resultado sem carta ganha `[add cover letter]`.
+- **Nota curta do LinkedIn: até 200 caracteres.** O prompt pede 190, e o servidor confere: acima de 200, pede uma versão mais curta uma vez (`LINKEDIN_SHORT_LIMIT` em `extras.ts`).
 - **Interface.**
   - O nome no cabeçalho abre um menu com `[?] how to use`, `[accounts]` (só o dono) e `[sign out]`. O link do github foi para o rodapé.
   - O dashboard ganhou a descrição recolhível, e o About You é recolhível e tem `[delete]`.
