@@ -2,21 +2,14 @@
 // With a URL, the web fetch tool reads the posting itself.
 
 import type Anthropic from "@anthropic-ai/sdk";
-import {
-  assertAnswered,
-  claude,
-  createWithServerTools,
-  fileBlock,
-  logUsage,
-  MODEL,
-  textOf,
-  WEB_FETCH_TOOL,
-} from "./claude";
+import { MODEL, WEB_FETCH_TOOL, assertAnswered, createMessage, createWithServerTools, fileBlock, logUsage, textOf } from "./claude";
 
 export interface JobInfo {
   company: string;
   role: string;
   skills: string[];
+  /** The posting page as fetched, when it was fetched: kept on the application. */
+  pageText?: string;
 }
 
 const RULES = `You are a recruiting analyst. Extract from the job posting:
@@ -81,7 +74,7 @@ export async function extractResumeProfile(
   mimeType: string,
   fileName?: string
 ): Promise<ResumeProfile> {
-  const message = await claude().messages.create({
+  const message = await createMessage({
     model: MODEL,
     max_tokens: 4_000,
     output_config: { effort: "low" },
@@ -155,8 +148,9 @@ export async function generateDocs(
   content.push({ type: "text", text: feedback ? `${prompt}\n\n---\n\n${feedback}` : prompt });
 
   const message = await createWithServerTools("docs-generate", {
-    max_tokens: 16_000,
-    output_config: { effort: "medium" },
+    // 16k ran out twice on 2026-12-08 at medium effort: more room, lower effort.
+    max_tokens: 32_000,
+    output_config: { effort: "low" },
     ...(options.fetchUrl ? { tools: [WEB_FETCH_TOOL] } : {}),
     messages: [{ role: "user", content }],
   });
@@ -208,13 +202,16 @@ export async function extractJobInfo(input: {
     ?`${RULES}\n\nJob posting URL (fetch it with the web_fetch tool): ${input.url}`
     : `${RULES}\n\nJob description:\n${input.jdText!.slice(0, 20_000)}`;
 
+  const pages: string[] = [];
   const message = await createWithServerTools("job-extract", {
     max_tokens: 4_000,
     output_config: { effort: "low" },
     ...(fetchPage ? { tools: [WEB_FETCH_TOOL] } : {}),
     messages: [{ role: "user", content: prompt }],
-  });
+  }, { onFetched: (found) => pages.push(...found) });
   const text = textOf(message);
 
-  return parseJobInfo(text);
+  const info = parseJobInfo(text);
+  const pageText = pages.join("\n\n").trim();
+  return pageText ? { ...info, pageText } : info;
 }

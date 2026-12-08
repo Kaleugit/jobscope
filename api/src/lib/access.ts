@@ -1,6 +1,7 @@
 // Who may spend Claude tokens, and how much.
 //
-//   master  the owner: everything, no limit.
+//   master  the owner: everything; no limit unless he sets one for himself
+//           on the accounts page.
 //   demo    the public demo account (its password is on the portfolio):
 //           read-only. It shows sample data and never calls Claude, so a
 //           visitor cannot spend the owner's credits.
@@ -54,15 +55,21 @@ export interface Allowance {
   exhausted: boolean;
 }
 
-export async function allowance(session: { username: string; workspace: string }): Promise<Allowance> {
+export async function allowance(session: { username?: string; workspace: string }): Promise<Allowance> {
   const spent = await spentUsd(session.workspace);
-  if (isMaster(session.username)) return { budgetUsd: null, spentUsd: spent, exhausted: false };
+  // A queue message from before usernames were sent: the default cap holds.
+  if (!session.username) return { budgetUsd: DEFAULT_BUDGET_USD, spentUsd: spent, exhausted: spent >= DEFAULT_BUDGET_USD };
   const account = (
     await ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk: accountPk(session.username), sk: ACCOUNT_SK } }))
   ).Item as Account | undefined;
-  const budget = budgetOf(account);
+  const budget = isMaster(session.username) ? ownerBudget(account) : budgetOf(account);
+  if (budget === null) return { budgetUsd: null, spentUsd: spent, exhausted: false };
   return { budgetUsd: budget, spentUsd: spent, exhausted: spent >= budget };
 }
+
+/** The owner has no cap until he sets one. */
+export const ownerBudget = (account: Pick<Account, "budgetUsd"> | undefined) =>
+  typeof account?.budgetUsd === "number" ? account.budgetUsd : null;
 
 export const budgetMessage = (budget: number) =>
   `your ai budget (US$ ${budget.toFixed(2)}) is used up. contact the developer for more.`;

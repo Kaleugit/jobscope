@@ -25,8 +25,7 @@ import {
 import { buildGenerationPrompt } from "../lib/cv-rules";
 import { generateExtra } from "../lib/extras";
 import { isKeyRejected, KEY_EXPIRED_MESSAGE, markKeyRejected } from "../lib/ai-key";
-import { addSpend } from "../lib/access";
-import { takeSpend } from "../lib/claude";
+import { BudgetExhausted, chargeTo, takeSpend } from "../lib/claude";
 import {
   compose,
   estimateHeightPx,
@@ -39,6 +38,7 @@ const s3 = new S3Client({});
 const RESUME_BUCKET = process.env.RESUME_BUCKET ?? "";
 
 interface JobMessage {
+  username?: string;
   kind?: "job";
   workspace: string;
   id: string;
@@ -47,6 +47,7 @@ interface JobMessage {
 }
 
 interface ResumeMessage {
+  username?: string;
   kind: "resume";
   workspace: string;
   key: string;
@@ -54,6 +55,8 @@ interface ResumeMessage {
 }
 
 interface DocsMessage {
+  /** Who pays; absent on messages queued before 2026-12-08 evening. */
+  username?: string;
   kind: "docs";
   workspace: string;
   applicationId: string;
@@ -64,6 +67,8 @@ interface DocsMessage {
 }
 
 interface ExtraMessage {
+  /** Who pays; absent on messages queued before 2026-12-08 evening. */
+  username?: string;
   kind: "extra";
   workspace: string;
   sk: string;
@@ -74,7 +79,7 @@ type AnalyzeMessage = JobMessage | ResumeMessage | DocsMessage | ExtraMessage;
 async function saveResult(
   pk: string,
   id: string,
-  result: { info?: JobInfo; analysisStatus: "done" | "failed" }
+  result: { info?: JobInfo; analysisStatus: "done" | "failed"; jdText?: string }
 ) {
   const sets = ["analysisStatus = :st", "updatedAt = :now"];
   const values: Record<string, unknown> = {
@@ -87,6 +92,10 @@ async function saveResult(
     values[":company"] = result.info.company;
     values[":role"] = result.info.role;
     values[":skills"] = result.info.skills;
+  }
+  if (result.jdText) {
+    sets.push("jdText = :jd");
+    values[":jd"] = result.jdText.slice(0, 30_000);
   }
 
   try {
@@ -449,6 +458,9 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
 
     const lastAttempt = Number(record.attributes.ApproximateReceiveCount) >= 3;
     takeSpend();
+    // Every Claude call of this message is checked against this account's cap
+    // and charged to it the moment it ends.
+    chargeTo({ workspace: message.workspace, username: message.username });
 
     try {
       if (message.kind === "resume") {
@@ -462,7 +474,12 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
           url: message.url,
           jdText: message.jdText,
         });
-        await saveResult(userPk(message.workspace), message.id, { info, analysisStatus: "done" });
+        await saveResult(userPk(message.workspace), message.id, {
+          info,
+          analysisStatus: "done",
+          // The page just read is kept: the cv-maker writes from it instead of fetching it again.
+          jdText: message.jdText ? undefined : info.pageText,
+        });
         console.log(
           `Analyzed ${message.id}: ${info.company} / ${info.role} / ${info.skills.length} skills`
         );
@@ -471,12 +488,14 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
       console.error("Analysis failed:", error);
       // A refused key will not work on a retry: record it (every page then
       // says so) and fail the item now instead of three times.
+      // A refused key or a reached cap will not change on a retry.
       const rejected = isKeyRejected(error);
       if (rejected) await markKeyRejected();
+      const capped = error instanceof BudgetExhausted;
       const reason = rejected ? KEY_EXPIRED_MESSAGE : (error as Error).message;
       // Report as batch failure so SQS retries; after maxReceiveCount the
       // message lands in the DLQ and we mark the item as failed.
-      if (lastAttempt || rejected) {
+      if (lastAttempt || rejected || capped) {
         if (message.kind === "resume") {
           await saveProfileResult(userPk(message.workspace), {}, "failed");
         } else if (message.kind === "extra") {
@@ -498,10 +517,9 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
         failures.push({ itemIdentifier: record.messageId });
       }
     } finally {
-      // Whatever Claude billed for this message, success or not, counts
-      // against the account's budget.
-      const spent = takeSpend();
-      await addSpend(message.workspace, spent).catch((e) => console.error("Failed to record spend:", e));
+      // Already charged call by call (lib/claude.ts); only the counter is reset.
+      takeSpend();
+      chargeTo(undefined);
     }
   }
 

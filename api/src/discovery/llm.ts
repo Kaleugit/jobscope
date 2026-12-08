@@ -3,7 +3,7 @@
 // (structured outputs), so a broken envelope is the exception, not the rule.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { assertAnswered, claude, hasClaudeKey, logUsage, MODEL, textOf } from "../lib/claude";
+import { assertAnswered, BudgetExhausted as CapReached, createMessage, hasClaudeKey, logUsage, MODEL, textOf } from "../lib/claude";
 import { isKeyRejected, KEY_EXPIRED_MESSAGE, markKeyRejected } from "../lib/ai-key";
 import { sleep } from "./http";
 
@@ -45,7 +45,7 @@ export type GenerateJson = (prompt: string, schema: Record<string, unknown>) => 
 /** One batch request. Rate limits and credit problems stop the run; anything else fails only this batch. */
 export const claudeGenerateJson: GenerateJson = async (prompt, schema) => {
   try {
-    const message = await claude().messages.create({
+    const message = await createMessage({
       model: MODEL,
       max_tokens: 8_000,
       // Classification against a rubric: low effort holds the quality and keeps a call short.
@@ -65,6 +65,8 @@ export const claudeGenerateJson: GenerateJson = async (prompt, schema) => {
       await markKeyRejected();
       throw new QuotaExhausted(KEY_EXPIRED_MESSAGE);
     }
+    // The account's cap: the whole run stops here.
+    if (error instanceof CapReached) throw new BudgetExhausted();
     throw error;
   }
 };

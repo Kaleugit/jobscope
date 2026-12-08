@@ -5,6 +5,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import mammoth from "mammoth";
+import { addSpend, allowance, budgetMessage } from "./access";
 
 /** Haiku is the cheapest model; ANTHROPIC_MODEL overrides it without a deploy of code. */
 export const MODEL = process.env.ANTHROPIC_MODEL || "claude-haiku-5-5";
@@ -47,6 +48,31 @@ export function takeSpend(): number {
   return spent;
 }
 
+/**
+ * Who pays for the calls of the task at hand. Each worker sets it before the
+ * task; every call then checks the cap before it starts and records its cost
+ * the moment it ends. Deterministic on purpose: a loop or a retry nobody meant
+ * stops at the cap, whatever the code around it does.
+ */
+let payer: { workspace: string; username?: string } | undefined;
+export function chargeTo(next: { workspace: string; username?: string } | undefined) {
+  payer = next;
+}
+
+/** The account's cap is reached: no call is made. Never retried. */
+export class BudgetExhausted extends Error {}
+
+/** The only way this codebase calls Claude. */
+export async function createMessage(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> {
+  if (payer) {
+    const allowed = await allowance(payer);
+    if (allowed.exhausted) throw new BudgetExhausted(budgetMessage(allowed.budgetUsd ?? 0));
+  }
+  const message = await claude().messages.create(params);
+  if (payer) await addSpend(payer.workspace, costUsd(MODEL, message.usage));
+  return message;
+}
+
 export function logUsage(feature: Feature, message: Anthropic.Message, extra: Record<string, unknown> = {}) {
   pendingSpend += costUsd(MODEL, message.usage);
   console.log(
@@ -78,6 +104,30 @@ export function textOf(message: Anthropic.Message): string {
     .filter((block): block is Anthropic.TextBlock => block.type === "text")
     .map((block) => block.text)
     .join("");
+}
+
+/** A fetch the tool refused because the model sent a malformed input. */
+function badFetch(message: Anthropic.Message): boolean {
+  return (message.content as unknown as Record<string, unknown>[]).some(
+    (block) =>
+      block.type === "web_fetch_tool_result" &&
+      (block.content as Record<string, unknown> | undefined)?.error_code === "invalid_tool_input"
+  );
+}
+
+/** The text of every page fetched in this response, to keep instead of fetching it again. */
+function fetchedPages(message: Anthropic.Message): string[] {
+  const pages: string[] = [];
+  for (const block of message.content as unknown as Record<string, unknown>[]) {
+    if (block.type !== "web_fetch_tool_result") continue;
+    const result = block.content as Record<string, unknown> | undefined;
+    const document = result?.content as Record<string, unknown> | undefined;
+    const source = document?.source as Record<string, unknown> | undefined;
+    if (result?.type === "web_fetch_result" && source?.type === "text" && typeof source.data === "string") {
+      pages.push(source.data);
+    }
+  }
+  return pages;
 }
 
 /**
@@ -112,18 +162,27 @@ function logFetches(feature: Feature, message: Anthropic.Message) {
  */
 export async function createWithServerTools(
   feature: Feature,
-  params: Omit<Anthropic.MessageCreateParamsNonStreaming, "model">
+  params: Omit<Anthropic.MessageCreateParamsNonStreaming, "model">,
+  hooks?: { onFetched?: (pages: string[]) => void }
 ): Promise<Anthropic.Message> {
-  const messages = [...params.messages];
+  let messages = [...params.messages];
   const total = { input: 0, output: 0, fetches: 0, cost: 0 };
+  let retriedBadFetch = false;
   for (let round = 0; ; round++) {
-    const message = await claude().messages.create({ ...params, model: MODEL, messages });
+    const message = await createMessage({ ...params, model: MODEL, messages });
     total.input += message.usage.input_tokens;
     total.output += message.usage.output_tokens;
     total.fetches += message.usage.server_tool_use?.web_fetch_requests ?? 0;
     total.cost += costUsd(MODEL, message.usage);
     pendingSpend += costUsd(MODEL, message.usage);
     logFetches(feature, message);
+    hooks?.onFetched?.(fetchedPages(message));
+    if (!retriedBadFetch && badFetch(message)) {
+      // The model malformed the fetch call ({"params": {"url": ...}}): start over once.
+      retriedBadFetch = true;
+      messages = [...params.messages];
+      continue;
+    }
     if (message.stop_reason === "pause_turn" && round < 3) {
       messages.push({ role: "assistant", content: message.content });
       continue;

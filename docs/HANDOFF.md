@@ -22,6 +22,14 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
 - **Finlândia só para o dono.** O mercado `fin` some da tela dos testadores, e o servidor o recusa para eles (`marketFor` em `applications.ts`).
 - **Login:** frase "discover, apply and track remote tech jobs."
 - **Voz humana nos textos enviados** (`api/src/lib/human-voice.ts`). O código confere cada mensagem, e-mail e resposta: travessão (—), meia-risca ou hífen entre espaços, e frases típicas de IA (lista em inglês e português). Se achar algo, pede uma reescrita com a lista exata (log `extra_rewrite`); travessão que sobrar vira vírgula, então nunca chega ao texto final. A cover letter também é barrada por meia-risca ou hífen entre espaços.
+- **Teto de gasto determinístico em toda chamada** (`createMessage` em `api/src/lib/claude.ts`, a única forma de chamar o Claude).
+  - Cada worker diz para quem cobra (`chargeTo`). Toda chamada lê o gasto da conta antes e recusa no teto (`BudgetExhausted`, sem nova tentativa). Depois, soma o custo na hora.
+  - Um laço ou uma nova tentativa da fila param no teto, no máximo uma chamada depois dele (teste em `budget-guard.test.ts`).
+  - As mensagens da fila levam `username`. As antigas, sem ele, usam o teto padrão.
+  - O dono não tem teto até definir um na página de contas (`[budget]` na linha dele; `ownerBudget` em `access.ts`).
+- **Vagas lidas pela URL guardam o texto da página** (`pageText` em `JobInfo`, salvo em `jdText`): o CV Maker e os textos não buscam a página de novo.
+- **Busca de página malformada:** o modelo às vezes manda `{"params":{"url":...}}` ao `web_fetch`, que recusa com `invalid_tool_input`. `createWithServerTools` refaz o pedido inteiro uma vez quando isso acontece.
+- **Currículo:** a geração esgotou 16k tokens de saída duas vezes. Agora tem 32k e esforço `low`.
 - **Interface.**
   - O nome no cabeçalho abre um menu com `[?] how to use`, `[accounts]` (só o dono) e `[sign out]`. O link do github foi para o rodapé.
   - O dashboard ganhou a descrição recolhível, e o About You é recolhível e tem `[delete]`.

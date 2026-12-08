@@ -47,7 +47,7 @@ export function Dev({ session }: { session: Session }) {
   async function onBudget(account: AccountSummary) {
     const answer = prompt(
       `AI budget for ${account.username}, in US$ (spent so far: ${account.spentUsd.toFixed(2)}):`,
-      String(account.budgetUsd ?? 3)
+      String(account.budgetUsd ?? Math.max(3, Math.ceil(account.spentUsd + 3)))
     );
     if (answer === null) return;
     try {
@@ -168,7 +168,8 @@ export function Dev({ session }: { session: Session }) {
                     </span>
                   </div>
                   <div className="app-actions">
-                    {account.budgetUsd !== null && (
+                    {/* Testers always have a cap; the owner can set one for himself. */}
+                    {!account.demo && (account.budgetUsd !== null || account.username === session.username) && (
                       <button type="button" className="ghost-btn" onClick={() => onBudget(account)}>
                         [budget]
                       </button>

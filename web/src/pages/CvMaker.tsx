@@ -194,7 +194,7 @@ function DocsResult({
                 <Dots />]
               </>
             ) : (
-              canPickMarket ? `[regenerate as ${MARKET_LABELS[market]}]` : "[regenerate]"
+              "[regenerate]"
             )}
           </button>
           <button type="button" className="ghost-btn" onClick={onDelete}>

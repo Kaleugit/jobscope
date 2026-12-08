@@ -11,10 +11,10 @@
 // DynamoDB keep two collections, or two runs of one person, from overlapping.
 
 import { DeleteCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
-import { addSpend, allowance } from "../lib/access";
+import { allowance } from "../lib/access";
 import { keyExpired } from "../lib/ai-key";
 import { isMaster } from "../lib/auth";
-import { takeSpend } from "../lib/claude";
+import { chargeTo, takeSpend } from "../lib/claude";
 import { getAbout, scoringProfile } from "../lib/about";
 import { ddb, PROFILE_SK, TABLE_NAME, userPk, type Profile } from "../lib/db";
 import { buildSources, collect } from "../discovery/collect";
@@ -136,20 +136,19 @@ async function runFor(workspace: string, username: string, started: number, cont
     scored = { ...empty, errors: ["a chave da API do Claude venceu ou não está configurada"] };
   } else {
     takeSpend();
-    // Every batch is charged as it finishes, and checked before the next one.
+    // Every call is charged the moment it ends and refused at the cap
+    // (chargeTo in lib/claude.ts); here the run also stops cleanly between batches.
+    chargeTo({ workspace, username });
     const canSpend = async () => {
-      const spent = takeSpend();
-      charged += spent;
-      await addSpend(workspace, spent);
+      charged += takeSpend();
       return !(await allowance({ username, workspace })).exhausted;
     };
     scored = await scorePending(store, pk, { ...settings, adherenceProfile: profile }, claudeGenerateJson, llmConfigFromEnv(), {
       deadline,
       canSpend,
     });
-    const rest = takeSpend();
-    charged += rest;
-    await addSpend(workspace, rest);
+    charged += takeSpend();
+    chargeTo(undefined);
   }
   log("scored", { ...scored, workspace });
 

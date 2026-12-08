@@ -56,6 +56,7 @@ import {
   DEMO_MESSAGE,
   isDemo,
   spentUsd,
+  ownerBudget,
 } from "../lib/access";
 
 /** Routes that spend Claude tokens: refused up front once the key is past its end date. */
@@ -103,7 +104,7 @@ async function listApplications(pk: string): Promise<Application[]> {
   return (result.Items ?? []) as Application[];
 }
 
-async function createApplication(pk: string, workspace: string, body: Record<string, unknown>) {
+async function createApplication(pk: string, workspace: string, username: string, body: Record<string, unknown>) {
   const url = String(body.url ?? "").trim();
   const jdText = typeof body.jdText === "string" ? body.jdText.trim() : "";
 
@@ -140,6 +141,7 @@ async function createApplication(pk: string, workspace: string, body: Record<str
         QueueUrl: ANALYZE_QUEUE_URL,
         MessageBody: JSON.stringify({
           workspace,
+          username,
           id,
           url: url || undefined,
           jdText: jdText || undefined,
@@ -152,7 +154,7 @@ async function createApplication(pk: string, workspace: string, body: Record<str
 }
 
 /** Reads a posting again, after a failed read: same source, a new try. */
-async function reanalyzeApplication(pk: string, workspace: string, id: string) {
+async function reanalyzeApplication(pk: string, workspace: string, username: string, id: string) {
   const result = await ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk, sk: `APP#${id}` } }));
   const app = result.Item as Application | undefined;
   if (!app) return json(404, { error: "application not found" });
@@ -171,7 +173,7 @@ async function reanalyzeApplication(pk: string, workspace: string, id: string) {
     await sqs.send(
       new SendMessageCommand({
         QueueUrl: ANALYZE_QUEUE_URL,
-        MessageBody: JSON.stringify({ workspace, id, url: app.url, jdText: app.jdText }),
+        MessageBody: JSON.stringify({ workspace, username, id, url: app.url, jdText: app.jdText }),
       })
     );
   }
@@ -304,7 +306,7 @@ async function createUploadUrl(body: Record<string, unknown>) {
   return json(200, { uploadUrl, key });
 }
 
-async function startResumeAnalysis(pk: string, workspace: string, body: Record<string, unknown>) {
+async function startResumeAnalysis(pk: string, workspace: string, username: string, body: Record<string, unknown>) {
   const key = String(body.key ?? "").trim();
   const fileName = String(body.fileName ?? "").trim();
   const contentType = String(body.contentType ?? "").trim();
@@ -340,7 +342,7 @@ async function startResumeAnalysis(pk: string, workspace: string, body: Record<s
     await sqs.send(
       new SendMessageCommand({
         QueueUrl: ANALYZE_QUEUE_URL,
-        MessageBody: JSON.stringify({ kind: "resume", workspace, key, contentType }),
+        MessageBody: JSON.stringify({ kind: "resume", workspace, username, key, contentType }),
       })
     );
   }
@@ -384,7 +386,7 @@ async function hasProfile(pk: string, profile: Profile | undefined): Promise<boo
 
 const NO_PROFILE = "upload your resume or write about you in //dashboard first";
 
-async function generateDocuments(pk: string, workspace: string, body: Record<string, unknown>, owner: boolean) {
+async function generateDocuments(pk: string, workspace: string, username: string, body: Record<string, unknown>, owner: boolean) {
   const applicationId = String(body.applicationId ?? "").trim();
   const market = marketFor(body.market, owner);
   if (!applicationId) return json(400, { error: "applicationId is required" });
@@ -431,6 +433,7 @@ async function generateDocuments(pk: string, workspace: string, body: Record<str
         MessageBody: JSON.stringify({
           kind: "docs",
           workspace,
+          username,
           applicationId,
           market,
           withLetter,
@@ -452,7 +455,7 @@ const marketFor = (value: unknown, owner: boolean): Market | undefined => {
   return market === "fin" && !owner ? undefined : market;
 };
 
-async function requestExtra(pk: string, workspace: string, body: Record<string, unknown>, owner: boolean) {
+async function requestExtra(pk: string, workspace: string, username: string, body: Record<string, unknown>, owner: boolean) {
   const applicationId = String(body.applicationId ?? "").trim();
   const kind = String(body.kind ?? "") as ExtraKind;
   const market = marketFor(body.market, owner) ?? "latam";
@@ -488,7 +491,7 @@ async function requestExtra(pk: string, workspace: string, body: Record<string, 
     await sqs.send(
       new SendMessageCommand({
         QueueUrl: ANALYZE_QUEUE_URL,
-        MessageBody: JSON.stringify({ kind: "extra", workspace, sk: item.sk }),
+        MessageBody: JSON.stringify({ kind: "extra", workspace, username, sk: item.sk }),
       })
     );
   }
@@ -664,8 +667,8 @@ async function listAccounts() {
     accounts.map(({ workspace: _w, ...a }, i) => ({
       ...a,
       demo: isDemo(a),
-      // The owner has no limit; the demo never spends.
-      budgetUsd: isMaster(a.username) || isDemo(a) ? null : budgetOf(a),
+      // The owner has no limit unless he set one; the demo never spends.
+      budgetUsd: isDemo(a) ? null : isMaster(a.username) ? ownerBudget(a) : budgetOf(a),
       spentUsd: spends[i],
     }))
   );
@@ -759,7 +762,7 @@ export async function handler(
         if (found.job.triage === "promoted" && found.job.applicationId) {
           return json(409, { error: "already promoted", applicationId: found.job.applicationId });
         }
-        const created = await createApplication(pk, session.workspace, {
+        const created = await createApplication(pk, session.workspace, session.username, {
           url: found.job.sources[0]?.url ?? "",
           jdText: found.description || `${found.job.title} at ${found.job.company}`,
           company: found.job.company,
@@ -822,9 +825,9 @@ export async function handler(
       case "GET /applications":
         return json(200, await listApplications(pk));
       case "POST /applications":
-        return await createApplication(pk, session.workspace, body);
+        return await createApplication(pk, session.workspace, session.username, body);
       case "POST /applications/{id}/analyze":
-        return await reanalyzeApplication(pk, session.workspace, event.pathParameters?.id ?? "");
+        return await reanalyzeApplication(pk, session.workspace, session.username, event.pathParameters?.id ?? "");
       case "GET /applications/{id}": {
         const result = await ddb.send(
           new GetCommand({
@@ -855,7 +858,7 @@ export async function handler(
       case "POST /profile/upload-url":
         return await createUploadUrl(body);
       case "POST /profile/analyze":
-        return await startResumeAnalysis(pk, session.workspace, body);
+        return await startResumeAnalysis(pk, session.workspace, session.username, body);
       case "DELETE /profile":
         return await deleteProfile(pk);
       case "GET /profile/about":
@@ -867,11 +870,11 @@ export async function handler(
       case "GET /extras":
         return await listExtras(pk);
       case "POST /extras":
-        return await requestExtra(pk, session.workspace, body, isMaster(session.username));
+        return await requestExtra(pk, session.workspace, session.username, body, isMaster(session.username));
       case "DELETE /extras/{id}":
         return await deleteExtra(pk, event.pathParameters?.id ?? "");
       case "POST /docs":
-        return await generateDocuments(pk, session.workspace, body, isMaster(session.username));
+        return await generateDocuments(pk, session.workspace, session.username, body, isMaster(session.username));
       case "DELETE /docs/{id}":
         await ddb.send(
           new DeleteCommand({
