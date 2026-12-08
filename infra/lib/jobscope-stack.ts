@@ -27,6 +27,7 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
+import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { BucketDeployment, Source } from "aws-cdk-lib/aws-s3-deployment";
 import {
   OpenIdConnectProvider,
@@ -35,6 +36,8 @@ import {
   WebIdentityPrincipal,
 } from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
+
+const WEB_DOMAIN = "jobscope.space";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -226,7 +229,18 @@ export class JobscopeStack extends Stack {
       autoDeleteObjects: true,
     });
 
+    // jobscope.space: registered and served by DNS at Spaceship, not Route 53.
+    // The certificate was requested once by hand (DNS validation, records at
+    // Spaceship) because CloudFront only accepts the domain once it is issued.
+    const certificate = Certificate.fromCertificateArn(
+      this,
+      "WebCertificate",
+      "arn:aws:acm:us-east-1:118684035923:certificate/bbd572f8-4ef9-4f69-86cf-895a658484d0"
+    );
+
     const distribution = new Distribution(this, "WebDistribution", {
+      domainNames: [WEB_DOMAIN, `www.${WEB_DOMAIN}`],
+      certificate,
       defaultBehavior: {
         origin: S3BucketOrigin.withOriginAccessControl(webBucket),
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
@@ -238,8 +252,6 @@ export class JobscopeStack extends Stack {
         { httpStatus: 404, responseHttpStatus: 200, responsePagePath: "/index.html" },
       ],
     });
-
-    discoveryFn.addEnvironment("PANEL_URL", `https://${distribution.distributionDomainName}/#/discovery`);
 
     // Deploy the built frontend when web/dist exists (run `npm run build -w web` first).
     const webDist = join(__dirname, "../../web/dist");
@@ -287,9 +299,8 @@ export class JobscopeStack extends Stack {
       value: githubDeployRole.roleArn,
     });
     new CfnOutput(this, "ApiUrl", { value: httpApi.apiEndpoint });
-    new CfnOutput(this, "WebUrl", {
-      value: `https://${distribution.distributionDomainName}`,
-    });
+    new CfnOutput(this, "WebUrl", { value: `https://${WEB_DOMAIN}` });
+    new CfnOutput(this, "CloudFrontDomain", { value: distribution.distributionDomainName });
     new CfnOutput(this, "TableName", { value: table.tableName });
   }
 }
