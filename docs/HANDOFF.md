@@ -30,6 +30,7 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
 - **Vagas lidas pela URL guardam o texto da página** (`pageText` em `JobInfo`, salvo em `jdText`): o CV Maker e os textos não buscam a página de novo.
 - **Busca de página malformada:** o modelo às vezes manda `{"params":{"url":...}}` ao `web_fetch`, que recusa com `invalid_tool_input`. `createWithServerTools` refaz o pedido inteiro uma vez quando isso acontece.
 - **Currículo:** a geração esgotou 16k tokens de saída duas vezes. Agora tem 32k e esforço `low`.
+- **Regras do currículo sincronizadas com `~/dev/latam-cv-maker`** (SKILL.md e ats-guidelines.md de 06/12, padrão americano). Entraram: skills antes da experiência em vaga técnica, linha de cargo Harvard (`EMPRESA | Cargo | Local`), linha "Technologies & Tools", ordem cronológica reversa estrita, resumo de 3 a 4 frases, fórmula e quantidade de bullets, competências em vez de inventário, teste do perfil falso, projeto com link, fuso e telefone internacional no currículo em inglês, idiomas por palavra. O que é só do dono (Record/Disney, dados de contato) ficou de fora: vai no about you dele.
 - **Interface.**
   - O nome no cabeçalho abre um menu com `[?] how to use`, `[accounts]` (só o dono) e `[sign out]`. O link do github foi para o rodapé.
   - O dashboard ganhou a descrição recolhível, e o About You é recolhível e tem `[delete]`.

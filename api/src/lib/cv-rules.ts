@@ -1,7 +1,8 @@
 // The rules that govern every generated deliverable.
 //
 // Ported from two local tools: latam-cv-maker (structure, ATS guidelines,
-// invariants, gates) and fin-cv-maker (WIS job-analysis framework, the
+// invariants, gates; resynced 2026-12-08 with its US-standard update of
+// 2026-12-06) and fin-cv-maker (WIS job-analysis framework, the
 // jurisdiction disclosures, the named-recipient letter layout).
 //
 // The frozen template lives in cv-template.ts. Content, wording and section
@@ -11,7 +12,7 @@ export const INVARIANTS = `INVARIANTS. Breaking any of these invalidates the res
 
 1. NOTHING IS INVENTED. Every claim in both deliverables comes from the profile. If the posting asks for something that is not there, it stays out, and you report the gap instead of inventing coverage.
 2. RESPECT THE LIMITS. If the profile has a section listing what must not be claimed (limits, confirmed gaps, honesty notes), it overrides everything else. It exists so the resume survives the technical interview.
-3. NEVER USE AN EM DASH IN PROSE. Not in bullets, not in paragraphs, not in the plain text letter. It is allowed only in headings and job title lines (Role | Company — City). The em dash is the most recognizable fingerprint of generated text, and a document that reads as generated loses before it is read. Use a comma, a colon, parentheses, or end the sentence. This is absolute and it is checked automatically.
+3. NEVER USE AN EM DASH IN PROSE. Not in bullets, not in paragraphs, not in the plain text letter. It is allowed only in headings and job title lines. The em dash is the most recognizable fingerprint of generated text, and a document that reads as generated loses before it is read. Use a comma, a colon, parentheses, or end the sentence. This is absolute and it is checked automatically.
 4. YOU WRITE CONTENT FRAGMENTS ONLY. No <!DOCTYPE>, <html>, <head>, <style> or <body> tags, and no CSS. The application wraps your fragments in a frozen skeleton.
 5. ONE PAGE EACH. The resume and the letter each fit on a single A4 page. This is measured, not estimated.
 6. NO EMOJI, EVER.
@@ -60,9 +61,13 @@ KEYWORDS. This is the central point. 2026 ATS scores presence, context and recen
 - Never include a term he cannot defend in an interview. Keyword stuffing passes the ATS and dies in the first technical conversation.
 - Write the acronym and the spelled out term on first use when both are searchable ("CI/CD (continuous integration)").
 
-BULLETS. Start with an action verb, past tense (present for the current role). Quantify. Structure: what you did, how, measurable result. Be precise about scope.
+BULLETS. Formula: action verb + result + metric + technology or method. Past tense, present for the current role. Be precise about scope: "integrated the endpoints and built the UI" beats "developed the platform" when the second claim would not survive the interview.
+- Quantify with time, money, volume, percentage or number of people. Use only numbers the profile states; an honest order of magnitude ("about", "more than") only when the profile states it. Never estimate a number yourself.
+- The fake-profile test: if a fake profile could copy the line unchanged, it proves nothing. The line that proves has a proper name, a number or a scope only this candidate has. With AI-written resumes looking alike, recruiters look for signs of a real person.
 
-CONTACT. Name, city and country, phone, email in the body right under the name. URLs as readable text (linkedin.com/in/user), never hidden behind "click here".`;
+CONTACT. Name, city and country, phone, email in the body right under the name. URLs as readable text (linkedin.com/in/user), never hidden behind "click here". In an English resume for a remote international role: put the timezone next to the location when the profile gives the city ("São Paulo, Brazil (GMT-3)"), and write the phone in international format without parentheses ("+55 15 90000-0000").
+
+LANGUAGES. Levels by word: Native, Fluent, Intermediate. Leave out basic levels.`;
 
 export const JOB_ANALYSIS = `JOB ANALYSIS (from the Work Integration Steps framework).
 
@@ -82,12 +87,16 @@ For each task in the posting, work out four things: what is the task, why can he
 
 export const RESUME_SPEC = `RESUME. Select what competes for THIS posting.
 
-- Pick the headline and the summary angle that match the target.
-- Order sections by what the posting values. A data role puts Skills before Experience. A development role puts Experience before Skills.
-- Choose bullets by relevance, not by completeness. A bullet that does not speak to the posting takes the space of one that does.
+- Summary: three to four sentences. Who he is, years of experience, two or three achievements with numbers, and what sets him apart.
+- Section order: in a technical role (development, data, QA, DevOps, ML) Skills come before Experience. In a non-technical role Skills come after Experience, and the GitHub link leaves the contact line.
+- Strict reverse chronological order inside every section: the entry that ended last comes first, "Present" before anything else; between two current roles, the main one first. Relevance decides what goes in, never the position.
+- Job line in Harvard format, on one line to save space: COMPANY in capitals first, then the role, then the location ("ACME | Front-End Developer | Remote").
+- In a technical role, a "Technologies & Tools:" line under the current job when it fits, listing only what appears in that job's bullets. It is the second of the three places a keyword lives.
+- Bullet count is a starting point, not a cap: up to five in the current job, three in recent ones, one in older ones. The posting can ask for more of an older job that speaks to it.
+- Choose bullets by relevance, not by completeness. A bullet that does not speak to the posting takes the space of one that does. Between two relevant bullets, prefer the one with a number.
 - Cut irrelevant experience entirely when needed.
-- Pick two or three projects for "Selected Projects". It is the section that adapts most between postings.
-- Group skills into the categories the posting uses, with the terms the posting uses.
+- Pick two or three projects for "Selected Projects", the section that adapts most between postings. A project that can be opened beats one that cannot: when two compete, the one with a public URL (repo, site, demo) wins, and the link goes visible in project-meta or the project line. Recruiters stop at work they can open. Confidential work gets no link.
+- Skills are a block of competences, not an inventory of technologies: each category is one competence phrase with at most three anchor technologies, in the categories and terms the posting uses. Specific names live in the experience and project bullets, where there is evidence behind them.
 - Include a conditional section (for example a non-software background) only when the role actually involves that kind of work.
 
 Allowed classes, defined in the frozen stylesheet you must not write: headline, contact, job, job-header, job-title, job-dates, project, project-header, project-title, project-meta, skills.
@@ -113,9 +122,10 @@ Shape of the fragment:
 <h2>Work Experience</h2>
 <div class="job">
   <div class="job-header">
-    <span class="job-title">Role | Company — City</span>
+    <span class="job-title">COMPANY | Role | Location</span>
     <span class="job-dates">Jan 2025 – Present</span>
   </div>
+  <p><b>Technologies &amp; Tools:</b> ...</p>
   <ul><li>...</li></ul>
 </div>
 
