@@ -1,10 +1,17 @@
-// Job info extraction via Google Gemini free tier (REST, no SDK needed).
-// With a URL, Gemini's url_context tool fetches the posting itself.
-// Swapping providers later (e.g. Amazon Bedrock) only requires replacing
-// this module — the rest of the pipeline is provider-agnostic.
+// LLM calls of the app side, on Claude (Haiku by default, see claude.ts).
+// With a URL, the web fetch tool reads the posting itself.
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY ?? "";
-const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.6-flash";
+import type Anthropic from "@anthropic-ai/sdk";
+import {
+  assertAnswered,
+  claude,
+  createWithServerTools,
+  fileBlock,
+  logUsage,
+  MODEL,
+  textOf,
+  WEB_FETCH_TOOL,
+} from "./claude";
 
 export interface JobInfo {
   company: string;
@@ -56,6 +63,8 @@ export interface ResumeProfile {
   title?: string;
   location?: string;
   skills: string[];
+  /** Screening summary for discovery scoring: no name, no contact data. */
+  adherence?: string;
 }
 
 const RESUME_RULES = `You are a technical recruiter reading a resume. Extract:
@@ -63,46 +72,29 @@ const RESUME_RULES = `You are a technical recruiter reading a resume. Extract:
 - "title": their current or most recent job title
 - "location": where the candidate is based, as "City, Country" (or the closest available, e.g. just the country). Omit if the resume does not say.
 - "skills": technical and professional skills the candidate actually has (tools, languages, frameworks, cloud services, methodologies). Normalize names (e.g. "ReactJS" -> "React", "Amazon Web Services" -> "AWS"). Maximum 40, most relevant first.
+- "summary": 120 to 200 words, in English, describing the candidate for someone screening job postings on their behalf: total years of experience, the roles held, the kind of work actually done and decided (architecture, ownership, client contact, AI use), domains, main stack, and seniority. Only what the resume says. No name, no contact data, no employer-confidential details.
 
-Return ONLY a JSON object like {"name": "...", "title": "...", "location": "...", "skills": ["...", "..."]} with no markdown fences and no commentary. If the document is not a resume, return {"error": "<short reason>"}.`;
+Return ONLY a JSON object like {"name": "...", "title": "...", "location": "...", "skills": ["...", "..."], "summary": "..."} with no markdown fences and no commentary. If the document is not a resume, return {"error": "<short reason>"}.`;
 
 export async function extractResumeProfile(
   fileBase64: string,
-  mimeType: string
+  mimeType: string,
+  fileName?: string
 ): Promise<ResumeProfile> {
-  if (!GEMINI_API_KEY) {
-    throw new Error("GEMINI_API_KEY is not configured");
-  }
-
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
-
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            { text: RESUME_RULES },
-            { inline_data: { mime_type: mimeType, data: fileBase64 } },
-          ],
-        },
-      ],
-      generationConfig: { temperature: 0 },
-    }),
+  const message = await claude().messages.create({
+    model: MODEL,
+    max_tokens: 4_000,
+    output_config: { effort: "low" },
+    messages: [
+      {
+        role: "user",
+        content: [await fileBlock(fileBase64, mimeType, fileName), { type: "text", text: RESUME_RULES }],
+      },
+    ],
   });
-
-  if (!res.ok) {
-    const errBody = await res.text();
-    throw new Error(`Gemini API error ${res.status}: ${errBody.slice(0, 500)}`);
-  }
-
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const text =
-    data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ??
-    "";
+  logUsage("resume-extract", message);
+  assertAnswered(message);
+  const text = textOf(message);
 
   const cleaned = text.replace(/```(?:json)?/g, "").trim();
   const match = cleaned.match(/\{[\s\S]*\}/);
@@ -130,6 +122,7 @@ export async function extractResumeProfile(
     location:
       typeof parsed.location === "string" ? parsed.location.trim() : undefined,
     skills,
+    adherence: typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim() : undefined,
   };
 }
 
@@ -154,47 +147,20 @@ export interface GeneratedDocs {
 export async function generateDocs(
   prompt: string,
   feedback?: string,
-  sourceFile?: { base64: string; mimeType: string }
+  sourceFile?: { base64: string; mimeType: string },
+  options: { fetchUrl?: boolean } = {}
 ): Promise<GeneratedDocs> {
-  if (!GEMINI_API_KEY) {
-    throw new Error("GEMINI_API_KEY is not configured");
-  }
+  const content: Anthropic.ContentBlockParam[] = [];
+  if (sourceFile) content.push(await fileBlock(sourceFile.base64, sourceFile.mimeType));
+  content.push({ type: "text", text: feedback ? `${prompt}\n\n---\n\n${feedback}` : prompt });
 
-  const parts: Record<string, unknown>[] = [
-    { text: feedback ? `${prompt}\n\n---\n\n${feedback}` : prompt },
-  ];
-  if (sourceFile) {
-    parts.push({
-      inline_data: { mime_type: sourceFile.mimeType, data: sourceFile.base64 },
-    });
-  }
-
-  const body: Record<string, unknown> = {
-    contents: [{ parts }],
-    generationConfig: { temperature: 0.5 },
-    tools: [{ url_context: {} }],
-  };
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }
-  );
-
-  if (!res.ok) {
-    const errBody = await res.text();
-    throw new Error(`Gemini API error ${res.status}: ${errBody.slice(0, 500)}`);
-  }
-
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const text =
-    data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ??
-    "";
+  const message = await createWithServerTools("docs-generate", {
+    max_tokens: 16_000,
+    output_config: { effort: "medium" },
+    ...(options.fetchUrl ? { tools: [WEB_FETCH_TOOL] } : {}),
+    messages: [{ role: "user", content }],
+  });
+  const text = textOf(message);
 
   const match = text.replace(/```(?:json)?/g, "").trim().match(/\{[\s\S]*\}/);
   if (!match) throw new Error(`LLM returned no JSON: ${text.slice(0, 200)}`);
@@ -230,46 +196,21 @@ export async function extractJobInfo(input: {
   url?: string;
   jdText?: string;
 }): Promise<JobInfo> {
-  if (!GEMINI_API_KEY) {
-    throw new Error("GEMINI_API_KEY is not configured");
-  }
   if (!input.url && !input.jdText) {
     throw new Error("extractJobInfo needs a url or jdText");
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
-
   const prompt = input.url
-    ? `${RULES}\n\nJob posting URL (fetch it): ${input.url}`
+    ? `${RULES}\n\nJob posting URL (fetch it with the web_fetch tool): ${input.url}`
     : `${RULES}\n\nJob description:\n${input.jdText!.slice(0, 20_000)}`;
 
-  const body: Record<string, unknown> = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0 },
-  };
-  if (input.url) {
-    body.tools = [{ url_context: {} }];
-  }
-
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+  const message = await createWithServerTools("job-extract", {
+    max_tokens: 4_000,
+    output_config: { effort: "low" },
+    ...(input.url ? { tools: [WEB_FETCH_TOOL] } : {}),
+    messages: [{ role: "user", content: prompt }],
   });
-
-  if (!res.ok) {
-    const errBody = await res.text();
-    throw new Error(`Gemini API error ${res.status}: ${errBody.slice(0, 500)}`);
-  }
-
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-
-  const text =
-    data.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text ?? "")
-      .join("") ?? "";
+  const text = textOf(message);
 
   return parseJobInfo(text);
 }

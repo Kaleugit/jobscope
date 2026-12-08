@@ -216,13 +216,11 @@ a:hover {
   color: var(--text);
 }
 
-/* ── intro (brand + about, side by side) ────────────────────────────── */
+/* ── intro (brand, centered) ────────────────────────────────────────── */
 
 .intro {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 48px;
+  display: flex;
+  justify-content: center;
   padding: 48px 32px 44px;
 }
 
@@ -230,6 +228,17 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 22px;
+}
+
+/* The "what this page does" line: one collapsible row above the page. */
+.page-intro {
+  padding-top: 18px;
+  padding-bottom: 18px;
+}
+
+.page-intro-copy {
+  margin-top: 10px;
+  color: var(--muted);
 }
 
 .hero-mark {
@@ -250,10 +259,6 @@ a:hover {
   margin: 8px 0 0;
   color: var(--muted);
   font-size: 14px;
-}
-
-.intro-about .block-label {
-  margin-bottom: 8px;
 }
 
 /* ── section blocks ─────────────────────────────────────────────────── */
@@ -879,43 +884,48 @@ textarea {
   margin: 0;
 }
 
-.doc-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px;
-}
-
-.doc-preview {
+.doc-downloads {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 0;
 }
 
-.doc-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.fill-badge {
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.fill-badge.over {
-  color: var(--danger);
-}
-
-/* The deliverable keeps its own light identity; it is a print document, not
-   part of this interface. */
-.doc-frame {
-  width: 100%;
-  aspect-ratio: 210 / 297;
+/* A generated text, shown as it will be pasted: line breaks kept, wrapped. */
+.extra-text {
+  margin: 0;
+  padding: 12px 14px;
   border: 1px solid var(--line);
-  background: #fff;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+  line-height: 1.6;
+}
+
+.extra-question {
+  white-space: pre-wrap;
+}
+
+.cv-job-select select {
+  max-width: 100%;
+}
+
+.disc-run-bar {
+  margin-bottom: 14px;
+}
+
+.disc-profile-note {
+  margin: 0 0 14px;
+}
+
+/* A button that reads as an inline link, for actions inside a sentence. */
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .report {
@@ -1117,8 +1127,6 @@ textarea {
   }
 
   .intro {
-    grid-template-columns: 1fr;
-    gap: 28px;
     padding: 32px 20px;
   }
   .intro-brand {
@@ -1130,10 +1138,6 @@ textarea {
 
   .site-footer {
     padding: 20px;
-  }
-
-  .doc-grid {
-    grid-template-columns: 1fr;
   }
 
   .block {

@@ -100,15 +100,19 @@ export interface AlertResult {
   skipped?: string;
 }
 
-/** Sends one e-mail with every alertable job, then marks them so none repeats. */
+/**
+ * Sends one e-mail with every alertable job of one person (their views of the
+ * shared jobs), then marks each through `mark` so none repeats.
+ */
 export async function sendAlerts(
   store: KeyValueStore,
   settings: DiscoverySettings,
+  candidates: DiscoveredJob[],
+  mark: (job: DiscoveredJob, at: string) => Promise<void>,
   now = new Date(),
   panelUrl = process.env.PANEL_URL
 ): Promise<AlertResult> {
-  const since = new Date(now.getTime() - ALERT_MAX_AGE_MS);
-  const jobs = (await store.recentJobs(since)).filter((j) => alertable(j, settings.alertThreshold, now));
+  const jobs = candidates.filter((j) => alertable(j, settings.alertThreshold, now));
   if (jobs.length === 0) return { sent: 0, skipped: "nenhuma vaga acima do limite" };
 
   const recipient = await ensureVerifiedRecipient(store, settings);
@@ -122,7 +126,7 @@ export async function sendAlerts(
       Content: { Simple: { Subject: { Data: subject, Charset: "UTF-8" }, Body: { Html: { Data: html, Charset: "UTF-8" }, Text: { Data: text, Charset: "UTF-8" } } } },
     })
   );
-  for (const job of jobs) await store.put({ ...job, alertedAt: now.toISOString() });
+  for (const job of jobs) await mark(job, now.toISOString());
   return { sent: jobs.length, recipient };
 }
 

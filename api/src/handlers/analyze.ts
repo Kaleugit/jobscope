@@ -8,6 +8,8 @@ import {
   TABLE_NAME,
   userPk,
   type Application,
+  type ExtraItem,
+  type GeneratedDocsItem,
   type Market,
   type MasterProfile,
   type Profile,
@@ -20,6 +22,10 @@ import {
   type JobInfo,
 } from "../lib/llm";
 import { buildGenerationPrompt } from "../lib/cv-rules";
+import { generateExtra } from "../lib/extras";
+import { isKeyRejected, KEY_EXPIRED_MESSAGE, markKeyRejected } from "../lib/ai-key";
+import { addSpend } from "../lib/access";
+import { takeSpend } from "../lib/claude";
 import {
   compose,
   estimateHeightPx,
@@ -54,7 +60,13 @@ interface DocsMessage {
   lang?: string;
 }
 
-type AnalyzeMessage = JobMessage | ResumeMessage | DocsMessage;
+interface ExtraMessage {
+  kind: "extra";
+  workspace: string;
+  sk: string;
+}
+
+type AnalyzeMessage = JobMessage | ResumeMessage | DocsMessage | ExtraMessage;
 
 async function saveResult(
   pk: string,
@@ -152,6 +164,8 @@ async function analyzeResume(message: ResumeMessage) {
       title: profile.title,
       location: profile.location,
       skills: profile.skills,
+      // Discovery scores jobs against this when the person wrote no profile.
+      adherence: profile.adherence,
     },
     "done"
   );
@@ -256,6 +270,7 @@ async function buildDocuments(message: DocsMessage) {
     fromResumeFile: !master?.content,
     market: message.market,
     jobUrl: app.url,
+    jobText: app.jdText,
     company: app.company,
     role: app.role,
     requiredSkills: app.skills,
@@ -268,7 +283,9 @@ async function buildDocuments(message: DocsMessage) {
   let fill = 0;
 
   for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt++) {
-    const candidate = await generateDocs(prompt, feedback, sourceFile);
+    const candidate = await generateDocs(prompt, feedback, sourceFile, {
+      fetchUrl: !app.jdText && Boolean(app.url),
+    });
     const problems: string[] = [];
 
     if (
@@ -352,6 +369,78 @@ async function buildDocuments(message: DocsMessage) {
   console.log(`Generated documents for ${app.role} at ${app.company}`);
 }
 
+async function saveExtra(pk: string, sk: string, fields: { status: "done" | "failed"; text?: string; error?: string }) {
+  const names: Record<string, string> = { "#status": "status" };
+  const values: Record<string, unknown> = { ":st": fields.status, ":now": new Date().toISOString() };
+  const sets = ["#status = :st", "updatedAt = :now"];
+  if (fields.text !== undefined) {
+    sets.push("#text = :text");
+    names["#text"] = "text";
+    values[":text"] = fields.text;
+  }
+  if (fields.error !== undefined) {
+    sets.push("#error = :error");
+    names["#error"] = "error";
+    values[":error"] = fields.error;
+  }
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { pk, sk },
+        UpdateExpression: `SET ${sets.join(", ")}`,
+        ConditionExpression: "attribute_exists(pk)",
+        ExpressionAttributeNames: names,
+        ExpressionAttributeValues: values,
+      })
+    );
+  } catch (error) {
+    if ((error as Error).name === "ConditionalCheckFailedException") return;
+    throw error;
+  }
+}
+
+/** One LinkedIn message, e-mail or form answer, from the same source as the resume. */
+async function buildExtra(message: ExtraMessage) {
+  const pk = userPk(message.workspace);
+  const extra = (await ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk, sk: message.sk } })))
+    .Item as ExtraItem | undefined;
+  if (!extra) return;
+
+  const get = (sk: string) => ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk, sk } })).then((r) => r.Item);
+  const [app, master, profile, docs] = (await Promise.all([
+    get(`APP#${extra.applicationId}`),
+    get(masterSk(extra.market)),
+    get(PROFILE_SK),
+    get(`DOCS#${extra.applicationId}`),
+  ])) as [Application | undefined, MasterProfile | undefined, Profile | undefined, GeneratedDocsItem | undefined];
+  if (!app) throw new Error("this application is no longer available");
+
+  let resumeFile: { base64: string; mimeType: string } | undefined;
+  if (!master?.content) {
+    if (!profile?.s3Key) throw new Error("upload your resume before generating texts");
+    const object = await s3.send(new GetObjectCommand({ Bucket: RESUME_BUCKET, Key: profile.s3Key }));
+    resumeFile = {
+      base64: Buffer.from(await object.Body!.transformToByteArray()).toString("base64"),
+      mimeType: object.ContentType ?? "application/pdf",
+    };
+  }
+
+  const text = await generateExtra({
+    kind: extra.kind,
+    question: extra.question,
+    company: app.company,
+    role: app.role,
+    skills: app.skills ?? [],
+    jobUrl: app.url,
+    jobText: app.jdText,
+    masterProfile: master?.content,
+    resumeFile,
+    coverLetterText: docs?.status === "done" ? docs.coverLetterText : undefined,
+  });
+  await saveExtra(pk, message.sk, { status: "done", text });
+}
+
 export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
   const failures: { itemIdentifier: string }[] = [];
 
@@ -365,12 +454,15 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
     }
 
     const lastAttempt = Number(record.attributes.ApproximateReceiveCount) >= 3;
+    takeSpend();
 
     try {
       if (message.kind === "resume") {
         await analyzeResume(message);
       } else if (message.kind === "docs") {
         await buildDocuments(message);
+      } else if (message.kind === "extra") {
+        await buildExtra(message);
       } else {
         const info = await extractJobInfo({
           url: message.url,
@@ -383,16 +475,26 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
       }
     } catch (error) {
       console.error("Analysis failed:", error);
+      // A refused key will not work on a retry: record it (every page then
+      // says so) and fail the item now instead of three times.
+      const rejected = isKeyRejected(error);
+      if (rejected) await markKeyRejected();
+      const reason = rejected ? KEY_EXPIRED_MESSAGE : (error as Error).message;
       // Report as batch failure so SQS retries; after maxReceiveCount the
       // message lands in the DLQ and we mark the item as failed.
-      if (lastAttempt) {
+      if (lastAttempt || rejected) {
         if (message.kind === "resume") {
           await saveProfileResult(userPk(message.workspace), {}, "failed");
+        } else if (message.kind === "extra") {
+          await saveExtra(userPk(message.workspace), message.sk, {
+            status: "failed",
+            error: reason.slice(0, 300),
+          });
         } else if (message.kind === "docs") {
           await saveDocsResult(
             userPk(message.workspace),
             message.applicationId,
-            { error: (error as Error).message.slice(0, 300) },
+            { error: reason.slice(0, 300) },
             "failed"
           );
         } else {
@@ -401,6 +503,11 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
       } else {
         failures.push({ itemIdentifier: record.messageId });
       }
+    } finally {
+      // Whatever Claude billed for this message, success or not, counts
+      // against the account's budget.
+      const spent = takeSpend();
+      await addSpend(message.workspace, spent).catch((e) => console.error("Failed to record spend:", e));
     }
   }
 

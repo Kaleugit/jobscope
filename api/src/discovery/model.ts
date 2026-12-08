@@ -1,6 +1,16 @@
-// Discovery data model. Same single table as the rest of the app, under a DISC#
-// prefix that no workspace key can produce (workspace keys are USER#<id>), so
-// the demo account cannot reach any of it. Only the master account reads it.
+// Discovery data model. Two layers since 2026-12-08:
+//
+// SHARED, under DISC# (no workspace key can produce it): what was collected and
+// what is true of a job for anyone (area, LATAM by rule, local market, agency).
+// Collecting costs no tokens, so everyone shares one pool of jobs.
+//
+// PER PERSON, under the person's USER#<workspace>: what depends on who is
+// looking. The Experience Barrier (their years), the Work Nature score (their
+// profile), their discards and promotions, their settings and their runs.
+//
+//   USER#<ws> / DEVAL#<jobKey>   one person's evaluation of one shared job
+//   USER#<ws> / DSETTINGS        their discovery settings
+//   USER#<ws> / DRUN#<startedAt> their runs (collection log + their scoring)
 //
 // Layout:
 //   DISC#COMPANY / <ats>#<token>        a company whose public ATS board is polled
@@ -38,8 +48,58 @@ export interface Fingerprint {
   sk: string;
   ttl: number;
 }
+/** Before 2026-12-08 settings were one global item; it still serves as the owner's fallback. */
 export const DISC_SETTINGS_PK = "DISC#SETTINGS";
 export const DISC_SETTINGS_SK = "SETTINGS";
+
+export const evalSk = (jobKey: string) => `DEVAL#${jobKey}`;
+export const USER_SETTINGS_SK = "DSETTINGS";
+export const userRunSk = (startedAt: string) => `DRUN#${startedAt}`;
+
+/** What on a DiscoveredJob belongs to one person, not to the shared job. */
+export const PERSONAL_FIELDS = [
+  "experienceBarrier",
+  "contractType",
+  "timezoneRequirement",
+  "score",
+  "scoreReason",
+  "reviewReason",
+  "llmAttempts",
+  "discardReason",
+  "triage",
+  "triageHistory",
+  "applicationId",
+  "alertedAt",
+] as const;
+
+/**
+ * One person's evaluation of one shared job. Overlaid on the shared job it
+ * makes the DiscoveredJob that person sees. A discarded evaluation is kept
+ * (with its reason) so the job is not scored again for them; it is hidden.
+ */
+export interface JobEval {
+  pk: string;
+  sk: string;
+  jobKey: string;
+  /** The description this evaluation judged; a new text means a new evaluation. */
+  descriptionHash: string;
+  publishedAt: string;
+  llmStatus: LlmStatus;
+  latam?: DiscoveredJob["latam"];
+  experienceBarrier?: DiscoveredJob["experienceBarrier"];
+  contractType?: ContractType;
+  timezoneRequirement?: string | null;
+  score?: number;
+  scoreReason?: string;
+  reviewReason?: string;
+  llmAttempts?: number;
+  discardReason?: string;
+  triage: Triage;
+  triageHistory: { triage: Triage; at: string }[];
+  applicationId?: string;
+  alertedAt?: string;
+  ttl?: number;
+}
 
 export const GSI1_NAME = "gsi1";
 export const DISC_JOBS_GSI1PK = "DISC#JOBS";
@@ -50,8 +110,8 @@ export type AtsKind = (typeof ATS_KINDS)[number];
 // We Work Remotely was dropped on 2026-11-20: most of its listings lock the
 // "Apply" button behind a paid membership, the RSS does not say which, and
 // the job pages sit behind an anti-bot challenge.
-// Rebase Jobs and 4dayweek.io joined on 2026-11-24.
-export const AGGREGATORS = ["himalayas", "remotive", "remoteok", "rebase", "4dayweek"] as const;
+// Rebase Jobs and 4dayweek.io joined on 2026-11-24, Y Combinator on 2026-12-08.
+export const AGGREGATORS = ["himalayas", "remotive", "remoteok", "rebase", "4dayweek", "ycombinator"] as const;
 export type Aggregator = (typeof AGGREGATORS)[number];
 
 /** A source is an aggregator or one company's ATS board ("greenhouse:coderoad"). */
@@ -197,6 +257,8 @@ export interface DiscoveredJob {
   alertedAt?: string;
   /** 30 days after publication; removed when the job is promoted. */
   ttl?: number;
+  /** Someone promoted it: the shared job and its text are kept for good. */
+  pinned?: boolean;
 }
 
 export interface JobDescription {
@@ -216,8 +278,10 @@ export interface SourceRunLog {
 }
 
 export interface Run {
-  pk: typeof DISC_RUN_PK;
+  /** DISC#RUN for a collection; USER#<ws> (sk DRUN#...) for one person's run. */
+  pk: string;
   sk: string;
+  /** "schedule" only on runs from before 2026-12-08, when collection stopped being automatic. */
   trigger: "schedule" | "manual";
   startedAt: string;
   finishedAt?: string;
@@ -225,6 +289,10 @@ export interface Run {
   newJobs: number;
   llmCalls: number;
   alertsSent: number;
+  /** One person's run: what its Claude calls cost, charged to their budget. */
+  costUsd?: number;
+  /** One person's run that reused a recent collection instead of collecting. */
+  reusedCollectionAt?: string;
   /** What happened after collection, for the Owner Area's last-run view. */
   evaluation?: {
     evaluated: number;
@@ -234,15 +302,15 @@ export interface Run {
     discardedByLlm: number;
     belowMinimum?: number;
     pending: number;
-    llmStoppedBy?: "cap" | "quota";
+    llmStoppedBy?: "cap" | "quota" | "budget";
     llmErrors?: string[];
     alertSkipped?: string;
   };
 }
 
 export interface DiscoverySettings {
-  pk: typeof DISC_SETTINGS_PK;
-  sk: typeof DISC_SETTINGS_SK;
+  pk: string;
+  sk: string;
   alertEmail?: string;
   /** SES identity state of alertEmail; alerts keep going to the last verified address meanwhile. */
   alertEmailStatus?: "pending" | "verified";
@@ -252,7 +320,8 @@ export interface DiscoverySettings {
   minScore: number;
   /** The owner's years of experience; a job asking for more is blocked by the Experience Barrier. */
   ownerYears: number;
-  /** Adherence Profile text sent to the LLM. No contact data, no employer internals. */
+  /** Adherence Profile text sent to the LLM. No contact data, no employer internals.
+   *  Empty: the summary taken from the person's resume is used. */
   adherenceProfile: string;
   updatedAt: string;
 }

@@ -20,13 +20,19 @@ export const MASTER_USERNAME = (process.env.MASTER_USERNAME ?? "kaleu").toLowerC
 
 export const isMaster = (username: string) => username === MASTER_USERNAME;
 
+/** "tester" and "demo" are what new accounts get; "dev" and "user" are older
+ *  values still in the table and work like "tester". See lib/access.ts. */
+export type Role = "tester" | "demo" | "dev" | "user";
+
 export interface Account {
   pk: string;
   sk: string;
   username: string;
   passwordHash: string;
   workspace: string;
-  role: "dev" | "user";
+  role: Role;
+  /** Tester AI budget in dollars; absent means the default. */
+  budgetUsd?: number;
   note?: string;
   createdAt: string;
   lastLoginAt?: string;
@@ -74,7 +80,7 @@ export function newWorkspaceId(): string {
 interface TokenPayload {
   workspace: string;
   username: string;
-  role: "dev" | "user";
+  role: Role;
   exp: number;
 }
 

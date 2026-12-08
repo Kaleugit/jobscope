@@ -36,15 +36,13 @@ export function Header({
             {LABELS[r]}
           </a>
         ))}
-        {session.isMaster && (
-          <a
-            href={`#/${DISCOVERY_ROUTE}`}
-            className={`nav-link${route === DISCOVERY_ROUTE ? " active" : ""}`}
-            aria-current={route === DISCOVERY_ROUTE ? "page" : undefined}
-          >
-            {"//discovery"}
-          </a>
-        )}
+        <a
+          href={`#/${DISCOVERY_ROUTE}`}
+          className={`nav-link${route === DISCOVERY_ROUTE ? " active" : ""}`}
+          aria-current={route === DISCOVERY_ROUTE ? "page" : undefined}
+        >
+          {"//discovery"}
+        </a>
       </nav>
 
       <div className="header-meta">

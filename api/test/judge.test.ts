@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { geminiGenerateJson, ModelOverloaded, parseQuotaError, QuotaExhausted, runQueue, type GeminiConfig } from "../src/discovery/gemini";
+import { QuotaExhausted, runQueue } from "../src/discovery/llm";
 import {
   applyJudgement,
+  BATCH_RESPONSE_SCHEMA,
   buildBatchPrompt,
   evidenceIsLiteral,
   splitBatchAnswer,
   twoLines,
 } from "../src/discovery/judge";
 import type { DiscoveredJob } from "../src/discovery/model";
-import { scorePending } from "../src/discovery/score";
+import { scorePending, sharedPart, viewFor } from "../src/discovery/score";
+import { DEFAULT_SETTINGS, type DiscoverySettings, type JobEval } from "../src/discovery/model";
 import { memoryStore } from "../src/discovery/memory-store";
 
 const description =
@@ -216,25 +218,6 @@ describe("batch answers", () => {
 });
 
 describe("quota handling", () => {
-  it("reads a per-day quota from Google's structured 429", () => {
-    const body = JSON.stringify({
-      error: {
-        details: [
-          { "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaValue: "20" }] },
-          { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "50453s" },
-        ],
-      },
-    });
-    expect(parseQuotaError(body)).toEqual({ daily: true, limit: "20", retryMs: 50453500 });
-  });
-
-  it("treats a per-minute quota as retryable", () => {
-    const body = JSON.stringify({
-      error: { details: [{ violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" }] }, { retryDelay: "12s" }] },
-    });
-    expect(parseQuotaError(body)).toEqual({ daily: false, limit: undefined, retryMs: 12500 });
-  });
-
   it("stops the queue at the cap and on quota, reporting what is left", async () => {
     const capped = await runQueue([1, 2, 3, 4], { intervalMs: 0, maxCalls: 2 }, async (n) => n);
     expect(capped).toMatchObject({ done: [1, 2], leftover: 2, stoppedBy: "cap" });
@@ -247,133 +230,173 @@ describe("quota handling", () => {
   });
 });
 
-describe("scorePending", () => {
+describe("scorePending (one person)", () => {
   const NOW = new Date("2026-11-20T23:00:00.000Z");
+  const ME = "USER#me";
+  const settings = (over: Partial<DiscoverySettings> = {}): DiscoverySettings => ({
+    pk: ME, sk: "DSETTINGS", updatedAt: "", ...DEFAULT_SETTINGS, adherenceProfile: "TypeScript engineer", ...over,
+  });
 
   function memory(jobs: DiscoveredJob[]) {
     const m = memoryStore([
       ...jobs,
       ...jobs.map((j) => ({ pk: "DISC#JOBDESC", sk: j.jobKey, description })),
     ]);
-    return { ...m, job: (key: string) => m.get("DISC#JOB", key) as unknown as DiscoveredJob };
+    return {
+      ...m,
+      evaluation: (key: string, pk = ME) => m.get(pk, `DEVAL#${key}`) as unknown as JobEval | undefined,
+    };
   }
 
   const jobs = Array.from({ length: 10 }, (_, i) =>
     baseJob({ jobKey: `k${i}`, sk: `k${i}`, publishedAt: `2026-11-20T${String(10 + i).padStart(2, "0")}:00:00.000Z` })
   );
+  const allAnswered = async (prompt: string) => {
+    const ids = [...prompt.matchAll(/### Posting (p\d+)/g)].map((m) => m[1]);
+    return JSON.stringify({ results: ids.map((id) => ({ id, ...answer() })) });
+  };
+  const run = (db: ReturnType<typeof memory>, generate: (p: string) => Promise<string>, maxCalls = 10, over: Partial<DiscoverySettings> = {}, pk = ME) =>
+    scorePending(db.store, pk, settings(over), generate, { intervalMs: 0, maxCalls }, { now: NOW });
 
   it("scores in batches of 8: 10 jobs cost 2 calls", async () => {
     const db = memory(jobs);
     let calls = 0;
-    const generate = async (prompt: string) => {
-      calls++;
-      const ids = [...prompt.matchAll(/### Posting (p\d+)/g)].map((m) => m[1]);
-      return JSON.stringify({ results: ids.map((id) => ({ id, ...answer() })) });
-    };
-    const stats = await scorePending(db.store, generate, { intervalMs: 0, maxCalls: 10 }, { now: NOW });
+    const stats = await run(db, async (p) => { calls++; return allAnswered(p); });
     expect(calls).toBe(2);
+    expect(stats.evaluated).toBe(10);
     expect(stats.scored).toBe(10);
     expect(stats.pending).toBe(0);
   });
 
+  it("writes only the person's evaluations, never the shared job", async () => {
+    const db = memory([jobs[0]]);
+    const before = JSON.stringify(db.get("DISC#JOB", "k0"));
+    await run(db, allAnswered);
+    expect(JSON.stringify(db.get("DISC#JOB", "k0"))).toBe(before);
+    expect(db.evaluation("k0")?.score).toBe(82);
+  });
+
+  it("each person is scored against their own profile, and pays for it", async () => {
+    const db = memory([jobs[0]]);
+    const profiles: string[] = [];
+    const generate = async (prompt: string) => {
+      profiles.push(prompt.includes("Data analyst") ? "other" : "me");
+      return allAnswered(prompt);
+    };
+    await run(db, generate);
+    await run(db, generate, 10, { adherenceProfile: "Data analyst" }, "USER#other");
+    expect(profiles).toEqual(["me", "other"]);
+    expect(db.evaluation("k0", "USER#other")?.score).toBe(82);
+    // Judged once per person: a second run of mine costs nothing.
+    await run(db, generate);
+    expect(profiles).toHaveLength(2);
+  });
+
+  it("applies the Experience Barrier with the person's own years", async () => {
+    const senior = baseJob({ jobKey: "s", sk: "s", title: "Senior Software Engineer" });
+    const db = memory([senior]);
+    let calls = 0;
+    const stats = await run(db, async (p) => { calls++; return allAnswered(p); });
+    expect(calls).toBe(0);
+    expect(stats.discardedByRules).toBe(1);
+    expect(db.evaluation("s")?.discardReason).toContain("Barreira");
+  });
+
   it("scores the freshest jobs first when the cap is short", async () => {
     const db = memory(jobs);
-    const generate = async (prompt: string) => {
-      const ids = [...prompt.matchAll(/### Posting (p\d+)/g)].map((m) => m[1]);
-      return JSON.stringify({ results: ids.map((id) => ({ id, ...answer() })) });
-    };
-    const stats = await scorePending(db.store, generate, { intervalMs: 0, maxCalls: 1 }, { now: NOW });
+    const stats = await run(db, allAnswered, 1);
     expect(stats.scored).toBe(8);
     expect(stats.pending).toBe(2);
-    // k9 and k8 are the newest; the two oldest wait.
-    expect(db.job("k9").llmStatus).toBe("done");
-    expect(db.job("k0").llmStatus).toBe("pending");
+    expect(db.evaluation("k9")?.llmStatus).toBe("done");
+    expect(db.evaluation("k0")?.llmStatus).toBe("pending");
+  });
+
+  it("stops when the person's budget is used up, before the call", async () => {
+    const db = memory(jobs);
+    let calls = 0;
+    const stats = await scorePending(db.store, ME, settings(), async (p) => { calls++; return allAnswered(p); }, { intervalMs: 0, maxCalls: 10 }, {
+      now: NOW,
+      canSpend: async () => calls === 0,
+    });
+    expect(calls).toBe(1);
+    expect(stats.stoppedBy).toBe("budget");
+    expect(stats.calls).toBe(1);
+    expect(stats.pending).toBe(2);
   });
 
   it("a missing entry retries next run, then goes to review", async () => {
     const db = memory([jobs[0]]);
     const empty = async () => JSON.stringify({ results: [] });
-    await scorePending(db.store, empty, { intervalMs: 0, maxCalls: 5 }, { now: NOW });
-    expect(db.job("k0").llmStatus).toBe("pending");
-    await scorePending(db.store, empty, { intervalMs: 0, maxCalls: 5 }, { now: NOW });
-    expect(db.job("k0").llmStatus).toBe("review");
+    await run(db, empty, 5);
+    expect(db.evaluation("k0")?.llmStatus).toBe("pending");
+    await run(db, empty, 5);
+    expect(db.evaluation("k0")?.llmStatus).toBe("review");
   });
 
   it("a network error leaves the batch pending without counting an attempt", async () => {
     const db = memory([jobs[0]]);
-    const stats = await scorePending(db.store, async () => { throw new Error("socket hang up"); }, { intervalMs: 0, maxCalls: 5 });
+    const stats = await run(db, async () => { throw new Error("socket hang up"); }, 5);
     expect(stats.errors).toHaveLength(1);
-    expect(db.job("k0").llmAttempts).toBeUndefined();
-    expect(db.job("k0").llmStatus).toBe("pending");
+    expect(db.evaluation("k0")?.llmAttempts).toBeUndefined();
+    expect(db.evaluation("k0")?.llmStatus).toBe("pending");
   });
 
-  it("discards below the Minimum Score: deleted, fingerprinted, not counted as scored", async () => {
+  it("below the person's Minimum Score: hidden for them, the shared job stays", async () => {
     const db = memory([jobs[0]]);
-    const generate = async () => JSON.stringify({ results: [{ id: "p1", ...answer({ score: 55 }) }] });
-    const stats = await scorePending(db.store, generate, { intervalMs: 0, maxCalls: 5 }, { now: NOW });
+    const stats = await run(db, async () => JSON.stringify({ results: [{ id: "p1", ...answer({ score: 55 }) }] }), 5);
     expect(stats.belowMinimum).toBe(1);
     expect(stats.scored).toBe(0);
-    expect(db.get("DISC#JOB", "k0")).toBeUndefined();
-    expect(db.get("DISC#JOBDESC", "k0")).toBeUndefined();
-    expect(db.get("DISC#GONE", "k0")).toBeDefined();
+    expect(db.evaluation("k0")?.discardReason).toContain("abaixo da mínima");
+    expect(db.get("DISC#JOB", "k0")).toBeDefined();
+    expect(db.get("DISC#GONE", "k0")).toBeUndefined();
   });
 
-  it("discards what the LLM finds is not technical work", async () => {
+  it("discards for the person what the LLM finds is not technical work", async () => {
     const db = memory([jobs[0]]);
-    const generate = async () => JSON.stringify({ results: [{ id: "p1", ...answer({ is_tech_role: false }) }] });
-    const stats = await scorePending(db.store, generate, { intervalMs: 0, maxCalls: 5 }, { now: NOW });
+    const stats = await run(db, async () => JSON.stringify({ results: [{ id: "p1", ...answer({ is_tech_role: false }) }] }), 5);
     expect(stats.discardedByLlm).toBe(1);
-    expect(db.get("DISC#JOB", "k0")).toBeUndefined();
+    expect(db.evaluation("k0")?.discardReason).toBeDefined();
   });
 
-  it("only scores jobs the panel can still show (published in the last 7 days)", async () => {
+  it("re-scores when the job's text changes", async () => {
+    const db = memory([jobs[0]]);
+    let calls = 0;
+    const generate = async (p: string) => { calls++; return allAnswered(p); };
+    await run(db, generate);
+    await db.store.put({ ...jobs[0], descriptionHash: "new" });
+    await run(db, generate);
+    expect(calls).toBe(2);
+  });
+
+  it("only scores jobs inside the score window (published in the last 21 days)", async () => {
     const old = baseJob({ jobKey: "old", sk: "old", publishedAt: "2026-09-01T00:00:00.000Z" });
     const db = memory([old]);
     let calls = 0;
-    await scorePending(db.store, async () => { calls++; return "{}"; }, { intervalMs: 0, maxCalls: 5 }, { now: NOW });
+    await run(db, async () => { calls++; return "{}"; }, 5);
     expect(calls).toBe(0);
   });
 });
 
-describe("fallback model", () => {
-  const config: GeminiConfig = {
-    apiKey: "k", model: "main", fallbackModel: "reserve", intervalMs: 0, maxCalls: 1, thinkingLevel: "low",
-  };
-  const calls: string[] = [];
-  const fake = (outcome: Record<string, () => string>) =>
-    async (_c: GeminiConfig, model: string) => {
-      calls.push(model);
-      return outcome[model]();
-    };
-
-  it("sends the same request to the fallback when the main model stays overloaded", async () => {
-    calls.length = 0;
-    const generate = geminiGenerateJson(config, fake({
-      main: () => { throw new ModelOverloaded("503"); },
-      reserve: () => "{\"ok\":true}",
-    }));
-    expect(await generate("p", {})).toBe("{\"ok\":true}");
-    expect(calls).toEqual(["main", "reserve"]);
+describe("view of a shared job", () => {
+  it("drops what an older shared item carried of the owner's evaluation", () => {
+    const legacy = baseJob({ score: 90, triage: "promoted", latam: { bucket: "confirmed", decidedBy: "llm", evidence: "x" } });
+    const shared = sharedPart(legacy);
+    expect(shared.score).toBeUndefined();
+    expect(shared.triage).toBe("new");
+    expect(shared.latam).toBeUndefined();
   });
 
-  it("does not use the fallback for other errors, like the main model's quota", async () => {
-    calls.length = 0;
-    const generate = geminiGenerateJson(config, fake({
-      main: () => { throw new QuotaExhausted("daily"); },
-      reserve: () => "x",
-    }));
-    await expect(generate("p", {})).rejects.toBeInstanceOf(QuotaExhausted);
-    expect(calls).toEqual(["main"]);
+  it("shows a job nobody has judged for this person as pending", () => {
+    expect(viewFor(baseJob({ score: 90 })).llmStatus).toBe("pending");
+    expect(viewFor(baseJob({ score: 90 })).score).toBeUndefined();
   });
+});
 
-  it("a fallback out of quota leaves the batch pending without stopping the run", async () => {
-    const generate = geminiGenerateJson(config, fake({
-      main: () => { throw new ModelOverloaded("503"); },
-      reserve: () => { throw new QuotaExhausted("daily"); },
-    }));
-    const error = await generate("p", {}).catch((e) => e);
-    expect(error).not.toBeInstanceOf(QuotaExhausted);
-    expect(error.name).not.toBe("QuotaExhausted");
-    expect(String(error.message)).toContain("reserva reserve");
+describe("structured output schema", () => {
+  it("closes every object, as structured outputs require", () => {
+    const item = (BATCH_RESPONSE_SCHEMA.properties.results as { items: Record<string, unknown> }).items;
+    expect(BATCH_RESPONSE_SCHEMA.additionalProperties).toBe(false);
+    expect(item.additionalProperties).toBe(false);
+    expect(item.required).toEqual(Object.keys(item.properties as object));
   });
 });

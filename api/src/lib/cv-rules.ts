@@ -193,6 +193,8 @@ export function buildGenerationPrompt(input: {
   fromResumeFile?: boolean;
   market: "latam" | "fin";
   jobUrl?: string;
+  /** Full posting text when the app already has it (a promoted Discovered Job): no fetch needed. */
+  jobText?: string;
   company: string;
   role: string;
   requiredSkills: string[];
@@ -214,9 +216,11 @@ export function buildGenerationPrompt(input: {
       ? `OUTPUT LANGUAGE: ${input.langOverride} (explicit override).`
       : "OUTPUT LANGUAGE: mirror the language of the posting. If the master profile carries both a Portuguese and an English wording for an item, select the right one, never translate on the fly.",
     `TARGET: ${input.role} at ${input.company}.`,
-    input.jobUrl
-      ? `POSTING URL (read it for the full requirements, the recruiter name and the tone): ${input.jobUrl}`
-      : "",
+    input.jobText
+      ? `POSTING TEXT (the full requirements, the recruiter name and the tone are here):\n${input.jobText.slice(0, 20_000)}`
+      : input.jobUrl
+        ? `POSTING URL (fetch it with the web_fetch tool for the full requirements, the recruiter name and the tone): ${input.jobUrl}`
+        : "",
     `SKILLS ALREADY EXTRACTED FROM THE POSTING: ${input.requiredSkills.join(", ")}`,
     input.masterProfile
       ? "MASTER PROFILE, the single source of truth. Nothing outside it may appear in the deliverables:"

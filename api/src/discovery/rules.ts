@@ -240,15 +240,19 @@ export interface RuleOutcome {
   needsLlm: boolean;
 }
 
+/**
+ * ownerYears null: the shared pass, which judges what is true for anyone and
+ * leaves the Experience Barrier to each person's run (it depends on their years).
+ */
 export function evaluateRules(
   job: Pick<DiscoveredJob, "title" | "company" | "locationRaw" | "hints" | "tags" | "salary">,
   description: string,
-  ownerYears: number
+  ownerYears: number | null
 ): RuleOutcome {
   const area = judgeArea(job.title, job.tags);
   const notRemote = notRemoteReason(job.hints);
   const latam = judgeLatam(job, description);
-  const barrier = judgeBarrier(job, description, ownerYears);
+  const barrier: BarrierVerdict = ownerYears === null ? { blocked: false } : judgeBarrier(job, description, ownerYears);
   const localMarket = isLocalMarket(job.title, description, job.salary);
   const agency = isAgency(job.company, description, job.tags);
   const blocked = blockedCompany(job.company);

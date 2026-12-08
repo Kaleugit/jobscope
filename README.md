@@ -48,15 +48,15 @@ graph LR
 | Resume storage | Private S3 bucket, presigned PUT | The file never passes through API Gateway |
 | Async work | SQS + Lambda + DLQ, partial batch failures | Retries without blocking the request path |
 | Document rendering | Frozen A4 stylesheet, printed by the viewer's browser | Real PDF output with no headless browser in Lambda |
-| Extraction | Gemini (`url_context` for pages, native PDF input for resumes) | Provider-agnostic module, swappable for Amazon Bedrock |
+| LLM | Claude Haiku (web fetch for posting pages, native PDF input for resumes, structured outputs for scoring) | One client module logs tokens and dollars per call; the model is an env var |
 | Infrastructure | AWS CDK (TypeScript) | The entire stack is versioned code, one command to deploy |
 | CI/CD | GitHub Actions + OIDC | Deploys assume an IAM role, no access keys stored |
 
 ## Pages
 
 - **`#/home`** — profile, most requested skills, and the skill gap dashboard
-- **`#/applications`** — add a posting by URL, track status (wishlist, applied, interview, offer, rejected)
-- **`#/cv-maker`** — master profile upload, then a resume and cover letter per posting, with an A4 preview, measured page fill, and a coverage report
+- **`#/applications`** — add a posting by URL, track status (wishlist, applied, interview, offer, rejected), and open any of them in cv-maker
+- **`#/cv-maker`** — per posting: resume and cover letter (download as PDF or editable DOCX, letter as text), two LinkedIn messages, an application e-mail, and answers to form questions. Nothing is generated until a button is pressed, and every button that spends tokens asks first
 
 ## Project layout
 
@@ -69,12 +69,12 @@ docs/    AWS account setup guide
 
 ## Running it yourself
 
-Prerequisites: Node 20+, an AWS account ([setup guide](docs/SETUP-AWS.md)), and a free Gemini API key ([aistudio.google.com](https://aistudio.google.com/apikey)).
+Prerequisites: Node 20+, an AWS account ([setup guide](docs/SETUP-AWS.md)), and a Claude API key ([console.anthropic.com](https://console.anthropic.com)).
 
 ```bash
 npm install
 
-export GEMINI_API_KEY=your-key
+export ANTHROPIC_API_KEY=your-key
 cd infra && npx cdk bootstrap   # first time only
 cd .. && npm run deploy
 ```
@@ -83,7 +83,7 @@ The deploy outputs `ApiUrl` and `WebUrl`. Put the API URL in `web/.env.productio
 
 ## Cost
 
-Everything runs inside the AWS Free Plan and the always-free tier: Lambda (1M requests/month), DynamoDB (25GB), SQS (1M messages/month), CloudFront (1TB/month), S3. The model runs on Gemini's free tier. Total: **$0/month**.
+Everything runs inside the AWS Free Plan and the always-free tier: Lambda (1M requests/month), DynamoDB (25GB), SQS (1M messages/month), CloudFront (1TB/month), S3. The only paid part is Claude, per use: reading a posting by URL measured at about US$ 0.003. Every call logs an `llm_usage` line with its tokens and cost, so the rest is measured, not guessed.
 
 ## Notes
 

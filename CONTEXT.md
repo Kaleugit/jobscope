@@ -1,27 +1,43 @@
 # Jobscope
 
-Rastreador de candidaturas de um único dono, com uma área privada de descoberta que
-coleta vagas remotas internacionais abertas a candidatos do Brasil/LATAM e as ordena
-pelo quanto pagam por julgamento de engenharia.
+Rastreador de candidaturas com descoberta de vagas: coleta vagas remotas internacionais
+abertas a candidatos do Brasil/LATAM e as ordena, para cada pessoa, pelo quanto pagam por
+julgamento de engenharia e pelo quanto combinam com o currículo dela.
 
 ## Language
 
 ### Descoberta
 
 **Vaga Descoberta**:
-Uma vaga coletada automaticamente de uma Fonte, ainda não transformada em Candidatura.
+Uma vaga coletada de uma Fonte numa Coleta, ainda não transformada em Candidatura. A vaga é compartilhada entre todas as Contas; a Avaliação dela é de cada pessoa.
+
+**Avaliação**:
+O que uma pessoa concluiu de uma Vaga Descoberta: a Barreira de Experiência com os anos dela, a nota contra o perfil dela, se descartou ou promoveu. Cada Conta tem a sua; a vaga em si não muda.
+_Avoid_: score da vaga, triagem global
 _Avoid_: job, posting, oportunidade
 
 **Candidatura**:
 Uma vaga que o dono decidiu acompanhar; pode nascer de uma URL colada ou de uma Vaga Descoberta.
 _Avoid_: application (fora do código), vaga salva
 
+**Coleta**:
+Uma passada por todas as Fontes, compartilhada e sem custo de token, seguida da nota pelo LLM das vagas que a pessoa ainda não avaliou, cobrada do Teto de IA de quem apertou "run". Nada roda sozinho. Uma coleta de menos de 30 minutos atrás é reaproveitada. As vagas se acumulam com a idade delas, e o painel filtra por idade (12h, 24h, 48h, 7 dias).
+_Avoid_: busca automática, agendamento, sincronização
+
 **Fonte**:
 Origem de onde uma Vaga Descoberta foi coletada (um agregador ou o ATS de uma empresa). Uma vaga pode ter várias Fontes.
 _Avoid_: provider, site, feed
 
+**Conta**:
+Um login com dados próprios, inclusive a própria descoberta. Três níveis: o dono (tudo, sem limite, Área do Dono), testador (tudo menos a Área do Dono, até um Teto de IA) e demo (só olha dados de exemplo; nada grava e nada gasta, porque a senha dela é pública no portfólio).
+_Avoid_: usuário, perfil, role
+
+**Teto de IA**:
+Quanto um testador pode gastar em chamadas ao Claude, em dólar (US$ 3 por padrão, o dono muda na página de contas). O gasto é o custo real de cada chamada somado. Esgotado, as ações de IA são recusadas com o pedido de falar com o desenvolvedor.
+_Avoid_: cota, crédito, limite diário
+
 **Área do Dono**:
-Tudo que só a conta mestre enxerga; invisível para contas demo e convidadas.
+O que só a conta mestre enxerga e decide: a página de contas, a lista de empresas ATS (que alimenta a coleta de todos) e o Alerta de Vaga por e-mail.
 _Avoid_: admin, painel admin
 
 ### Filtros
@@ -35,7 +51,7 @@ Vaga remota de empresa brasileira paga em reais. Aparece no painel com essa marc
 _Avoid_: vaga nacional, vaga BR
 
 **Barreira de Experiência**:
-O que a vaga exige de experiência acima do que o dono tem: anos mínimos maiores que os dele, ou qualquer nível sênior (Senior, Staff, Principal, Lead). A vaga sai do jogo por mais aderente que seja; não se aplica mentindo.
+O que a vaga exige de experiência acima do que a pessoa tem: anos mínimos maiores que os dela, ou qualquer nível sênior (Senior, Staff, Principal, Lead). É pessoal: entra na Avaliação de cada um. A vaga sai do jogo para aquela pessoa por mais aderente que seja; não se aplica mentindo.
 _Avoid_: senioridade, nível
 
 **Exigência de Fuso**:
@@ -43,17 +59,17 @@ Janela de horário que a vaga pede. É só informação: o dono aceita qualquer 
 _Avoid_: timezone, overlap
 
 **Descartada**:
-Vaga Descoberta que saiu do jogo: por um filtro (área, Balde LATAM, Barreira de Experiência), por nota abaixo da Nota Mínima, ou porque o dono a descartou. É apagada na hora e não aparece em lugar nenhum; dela só fica a Impressão Digital.
+Vaga Descoberta que saiu do jogo. Para todos, quando um filtro compartilhado a tira (área, Balde LATAM pela regra, empresa bloqueada): é apagada na hora e dela só fica a Impressão Digital. Para uma pessoa, pela Barreira de Experiência dela, por nota abaixo da Nota Mínima dela ou porque ela descartou: some só do painel dela, e os outros continuam vendo a vaga.
 _Avoid_: rejeitada, excluída, ignorada
 
 **Impressão Digital**:
-Registro mínimo e invisível de uma Descartada, sem título nem descrição, que só impede a coleta de julgá-la de novo enquanto ela seguir listada na Fonte. Some sozinha 30 dias depois.
+Registro mínimo e invisível de uma Descartada para todos, sem título nem descrição, que só impede a coleta de julgá-la de novo enquanto ela seguir listada na Fonte. Some sozinha 30 dias depois.
 _Avoid_: tombstone, cache
 
 ### Nota
 
 **Perfil de Aderência**:
-Retrato do dono derivado do Perfil-Mestre, sem dados de contato nem detalhes confidenciais de empregadores, usado só para pontuar vagas.
+Retrato de uma pessoa, sem dados de contato nem detalhes confidenciais de empregadores, usado só para pontuar vagas para ela. É o texto que ela escreveu nas configurações ou, se vazio, um resumo tirado do currículo dela no upload.
 _Avoid_: job profile, perfil de vaga
 
 **Natureza do Trabalho**:
@@ -61,7 +77,7 @@ O quanto a vaga remunera julgamento de engenharia (decidir onde usar IA e onde u
 _Avoid_: match de skills, aderência técnica
 
 **Nota Mínima**:
-A menor Natureza do Trabalho que uma vaga precisa ter para aparecer no painel (60). Abaixo dela, a vaga é Descartada.
+A menor Natureza do Trabalho que uma vaga precisa ter para aparecer no painel de uma pessoa (60, cada um muda a sua). Abaixo dela, a vaga é Descartada para aquela pessoa.
 _Avoid_: corte, threshold
 
 **Promover**:
@@ -77,6 +93,18 @@ Empresa de staff augmentation ou nearshore que contrata o dono e o aloca num cli
 _Avoid_: body shop, consultoria, outsourcing
 
 ### Geração de currículo
+
+**Currículo**:
+O arquivo (pdf, docx ou txt) que a pessoa sobe no dashboard. É o único lugar de upload: o skill gap e o CV Maker leem o mesmo arquivo. O Perfil Detalhado, opcional, não substitui o upload.
+_Avoid_: master resume, perfil
+
+**Perfil Detalhado**:
+Markdown opcional, por mercado, com mais do que cabe num currículo (projetos, histórias, o que não pode ser afirmado). Quando existe, o CV Maker escolhe a partir dele em vez do Currículo. No código ainda se chama master profile.
+_Avoid_: segundo currículo
+
+**Texto Curto**:
+Mensagem de LinkedIn (curta ou média), e-mail de candidatura ou resposta a uma pergunta do formulário, escrita no CV Maker para uma Candidatura, a pedido, com a mesma fonte e a mesma voz do currículo.
+_Avoid_: extra, mensagem gerada
 
 **Worker de Currículo**:
 Processo no computador do dono que atende Pedidos de Currículo rodando o Claude Code da assinatura dele dentro do LATAM CV Maker. A plataforma nunca o chama; ele busca trabalho.

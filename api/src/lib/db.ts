@@ -42,6 +42,8 @@ export interface Profile {
   title?: string;
   location?: string;
   skills?: string[];
+  /** Screening summary of the resume; discovery scores jobs against it by default. */
+  adherence?: string;
   analysisStatus: "pending" | "done" | "failed";
   uploadedAt: string;
   updatedAt: string;
@@ -85,6 +87,22 @@ export interface GeneratedDocsItem {
   gapsNoRoom?: string[];
   warnings?: string[];
   estimatedFill?: number;
+  status: "pending" | "done" | "failed";
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A short text for one application (LinkedIn message, e-mail, form answer). */
+export interface ExtraItem {
+  pk: string;
+  /** EXTRA#<applicationId>#<kind>, or EXTRA#<applicationId>#answer#<epoch ms>. */
+  sk: string;
+  applicationId: string;
+  kind: "linkedin-short" | "linkedin-medium" | "email" | "answer";
+  market: Market;
+  question?: string;
+  text?: string;
   status: "pending" | "done" | "failed";
   error?: string;
   createdAt: string;

@@ -1,0 +1,89 @@
+// Short texts for one application, written on demand from the CV Maker: two
+// LinkedIn messages, an application e-mail, and answers to the questions an
+// application form asks. Same source of truth and voice as the resume: the
+// master profile (or the uploaded resume) and nothing else.
+
+import type Anthropic from "@anthropic-ai/sdk";
+import { createWithServerTools, fileBlock, textOf, WEB_FETCH_TOOL } from "./claude";
+import { INVARIANTS, VOICE } from "./cv-rules";
+
+export const EXTRA_KINDS = ["linkedin-short", "linkedin-medium", "email", "answer"] as const;
+export type ExtraKind = (typeof EXTRA_KINDS)[number];
+
+export const extraSk = (applicationId: string, kind: ExtraKind, at = Date.now()) =>
+  kind === "answer" ? `EXTRA#${applicationId}#answer#${at}` : `EXTRA#${applicationId}#${kind}`;
+
+const SPECS: Record<ExtraKind, string> = {
+  "linkedin-short": `TASK: a LinkedIn connection request note to the recruiter or hiring manager of this job. At most 280 characters, counted, because LinkedIn cuts notes at 300. Say which role he is applying to and one concrete reason he fits, taken from the source. No "I hope this finds you well", no flattery.`,
+  "linkedin-medium": `TASK: a LinkedIn direct message (or InMail) to the recruiter or hiring manager of this job. Between 500 and 900 characters, in two or three short paragraphs: who he is and the role, the one or two experiences from the source closest to what the job needs, and a plain closing that asks for a conversation.`,
+  email: `TASK: an application e-mail for this job. First line "Subject: ..." with the role and his name, then a blank line, then the body: 120 to 180 words, a greeting, why this role, the closest experience from the source, what is attached (resume and cover letter), and a sign-off with his name and the contact data the source gives.`,
+  answer: `TASK: answer the application form question below, in first person, as the candidate. Answer only from the source. When the source does not have what the question needs, write the part you can and add, at the end, a note in square brackets for the candidate saying what is missing, instead of inventing it. Match the length to the question: a yes/no or a number gets one line, an open question 60 to 150 words. Answer in the language of the question.`,
+};
+
+const RULES = `OUTPUT RULES. Return ONLY the text, ready to paste: no markdown, no headings, no quotes around it, no commentary before or after. Plain text with line breaks. Never an em dash. No emoji. Write in the language of the posting unless the task says otherwise.`;
+
+export interface ExtraInput {
+  kind: ExtraKind;
+  question?: string;
+  company: string;
+  role: string;
+  skills: string[];
+  jobUrl?: string;
+  jobText?: string;
+  /** The richer markdown source, when there is one. */
+  masterProfile?: string;
+  /** The uploaded resume, used when there is no master profile. */
+  resumeFile?: { base64: string; mimeType: string };
+  /** The cover letter already generated for this job, to stay consistent with it. */
+  coverLetterText?: string;
+}
+
+export function buildExtraPrompt(input: ExtraInput): string {
+  return [
+    `You write a short text for a job application, on behalf of the candidate.`,
+    INVARIANTS.split("\n").filter((line) => /^(1|2|3|6|7|8)\. /.test(line)).join("\n"),
+    VOICE,
+    SPECS[input.kind],
+    RULES,
+    `TARGET: ${input.role} at ${input.company}.`,
+    input.jobText
+      ? `POSTING TEXT:\n${input.jobText.slice(0, 15_000)}`
+      : input.jobUrl
+        ? `POSTING URL (fetch it with the web_fetch tool if you need the details): ${input.jobUrl}`
+        : "",
+    `SKILLS THE POSTING ASKS FOR: ${input.skills.join(", ")}`,
+    input.coverLetterText ? `COVER LETTER ALREADY WRITTEN FOR THIS JOB (stay consistent with it):\n${input.coverLetterText}` : "",
+    input.masterProfile
+      ? `MASTER PROFILE, the single source of truth:\n${input.masterProfile}`
+      : "SOURCE OF TRUTH: the attached resume.",
+    input.kind === "answer" ? `QUESTION:\n${input.question ?? ""}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n---\n\n");
+}
+
+/** The voice rule is checked, not trusted: an em dash in prose becomes a comma. */
+export function cleanExtra(text: string): string {
+  return text
+    .trim()
+    .replace(/^```[a-z]*\n?|```$/g, "")
+    .replace(/\s*—\s*/g, ", ")
+    .trim();
+}
+
+export async function generateExtra(input: ExtraInput): Promise<string> {
+  const content: Anthropic.ContentBlockParam[] = [];
+  if (!input.masterProfile && input.resumeFile) {
+    content.push(await fileBlock(input.resumeFile.base64, input.resumeFile.mimeType));
+  }
+  content.push({ type: "text", text: buildExtraPrompt(input) });
+  const message = await createWithServerTools("extra-generate", {
+    max_tokens: 4_000,
+    output_config: { effort: "low" },
+    ...(!input.jobText && input.jobUrl ? { tools: [WEB_FETCH_TOOL] } : {}),
+    messages: [{ role: "user", content }],
+  });
+  const text = cleanExtra(textOf(message));
+  if (!text) throw new Error("the model returned an empty text");
+  return text;
+}

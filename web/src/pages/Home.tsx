@@ -57,24 +57,16 @@ export function Home({
           />
           <div className="hero-text">
             <h1>{"<Jobscope>"}</h1>
-            <p className="hero-sub">{"//job application tracker"}</p>
+            <p className="hero-sub">{"//job application tool"}</p>
           </div>
-        </div>
-
-        <div className="intro-about">
-          <h2 className="block-label">{"//about"}</h2>
-          <p className="about-copy">
-            paste the link of a job posting and an async pipeline reads the
-            page, fills in company and role, and pulls out the required skills.
-            upload your resume and the dashboard shows which of those skills you
-            are missing, ranked by how often the market asks for them. from
-            there, cv-maker writes a resume aimed at one specific posting.
-          </p>
         </div>
       </section>
 
       <section className="block">
-        <h2 className="block-label">{"//profile"}</h2>
+        <h2 className="block-label">{"//your resume"}</h2>
+        <p className="block-note">
+          the one place for it: the skill gap and <a href="#/cv-maker">{"//cv-maker"}</a> both read it.
+        </p>
         <input
           ref={fileInputRef}
           type="file"
@@ -86,8 +78,7 @@ export function Home({
         {!profile && (
           <div className="upload-empty">
             <p className="block-note upload-note">
-              upload your resume to unlock the skill gap. it is read by the same
-              pipeline that reads job postings.
+              pdf, docx or txt.
             </p>
             <button
               type="button"

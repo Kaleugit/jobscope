@@ -23,9 +23,9 @@ export function memoryStore(seed: { pk: string; sk: string }[] = []) {
       writes++;
       items.delete(key(pk, sk));
     },
-    async query<T>(pk: string, options: { newestFirst?: boolean; limit?: number } = {}) {
+    async query<T>(pk: string, options: { skBeginsWith?: string; newestFirst?: boolean; limit?: number } = {}) {
       const found = [...items.values()]
-        .filter((i) => i.pk === pk)
+        .filter((i) => i.pk === pk && (!options.skBeginsWith || String(i.sk).startsWith(options.skBeginsWith)))
         .sort((a, b) => String(a.sk).localeCompare(String(b.sk)));
       if (options.newestFirst) found.reverse();
       return structuredClone(options.limit ? found.slice(0, options.limit) : found) as T[];

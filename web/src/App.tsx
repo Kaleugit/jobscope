@@ -12,13 +12,17 @@ import {
   saveSession,
   Unauthorized,
   type Application,
+  type AiStatus,
   type ApplicationStatus,
+  type Extra,
+  type ExtraKind,
   type GeneratedDocs,
   type Market,
   type MasterProfiles,
   type Profile,
   type SkillsSummary,
 } from "./api";
+import { confirmCost, setCostContext } from "./cost";
 import { Header } from "./Header";
 import { DEV_ROUTE, DISCOVERY_ROUTE, useRoute } from "./useRoute";
 import { Home } from "./pages/Home";
@@ -46,6 +50,9 @@ export default function App() {
   const [masters, setMasters] = useState<MasterProfiles | null>(null);
   const [market, setMarket] = useState<Market>("latam");
   const [docs, setDocs] = useState<GeneratedDocs[]>([]);
+  const [extras, setExtras] = useState<Extra[]>([]);
+  const [cvFocus, setCvFocus] = useState<string | null>(null);
+  const [ai, setAi] = useState<AiStatus | null>(null);
   const [uploadingMaster, setUploadingMaster] = useState(false);
   const [generating, setGenerating] = useState<string | null>(null);
 
@@ -58,13 +65,21 @@ export default function App() {
   const refresh = useCallback(async () => {
     if (!loadSession()) return;
     try {
-      const [list, sum, prof, masterDoc, docList] = await Promise.all([
+      const [list, sum, prof, masterDoc, docList, extraList, aiStatus] = await Promise.all([
         api.list(),
         api.skillsSummary(),
         api.profile(),
         api.master(),
         api.docs(),
+        api.extras(),
+        // Spend moves with every generation; it is cheap to read along.
+        api.aiStatus().catch(() => null),
       ]);
+      if (aiStatus) {
+        setAi(aiStatus);
+        setCostContext(aiStatus);
+      }
+      setExtras(extraList);
       setProfile(prof);
       setMasters(masterDoc);
       setDocs(
@@ -91,13 +106,15 @@ export default function App() {
     if (session) void refresh();
   }, [session, refresh]);
 
+
   // For anyone but the master the dev route does not exist: it renders the
   // dashboard and the URL is rewritten, so nothing confirms the path is real.
   const isDevRoute = route === DEV_ROUTE && session?.isMaster === true;
-  const isDiscoveryRoute = route === DISCOVERY_ROUTE && session?.isMaster === true;
+  // Every account has its own discovery.
+  const isDiscoveryRoute = route === DISCOVERY_ROUTE && Boolean(session);
 
   useEffect(() => {
-    if ((route === DEV_ROUTE || route === DISCOVERY_ROUTE) && session && !session.isMaster) {
+    if (route === DEV_ROUTE && session && !session.isMaster) {
       window.location.hash = "#/home";
     }
   }, [route, session]);
@@ -110,6 +127,10 @@ export default function App() {
     setProfile(null);
     setMasters(null);
     setDocs([]);
+    setExtras([]);
+    setCvFocus(null);
+    setAi(null);
+    setCostContext({ demo: false, budgetUsd: null, spentUsd: 0 });
   }
 
   // While the pipeline is extracting, poll for the result.
@@ -117,11 +138,37 @@ export default function App() {
     const analyzing =
       apps?.some((a) => a.analysisStatus === "pending") ||
       profile?.analysisStatus === "pending" ||
-      docs.some((d) => d.status === "pending");
+      docs.some((d) => d.status === "pending") ||
+      extras.some((e) => e.status === "pending");
     if (!analyzing) return;
     const id = setTimeout(() => void refresh(), 3000);
     return () => clearTimeout(id);
-  }, [apps, profile, docs, refresh]);
+  }, [apps, profile, docs, extras, refresh]);
+
+  function openCvMaker(applicationId: string) {
+    setCvFocus(applicationId);
+    window.location.hash = "#/cv-maker";
+  }
+
+  /** Resolves true once the text is queued, so a question box can clear itself. */
+  async function onRequestExtra(applicationId: string, kind: ExtraKind, question?: string) {
+    if (!confirmCost("write-text")) return false;
+    setError("");
+    try {
+      await api.requestExtra({ applicationId, kind, market, question });
+      await refresh();
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    }
+  }
+
+  async function onDeleteExtra(id: string) {
+    if (!confirm("Delete this answer?")) return;
+    await api.deleteExtra(id);
+    await refresh();
+  }
 
   async function onUploadMaster(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -147,6 +194,7 @@ export default function App() {
   }
 
   async function onGenerateDocs(applicationId: string) {
+    if (!confirmCost("generate-docs")) return;
     setGenerating(applicationId);
     setError("");
     try {
@@ -168,6 +216,7 @@ export default function App() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (!confirmCost("resume-upload")) return;
 
     setUploading(true);
     setError("");
@@ -194,6 +243,7 @@ export default function App() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
+    if (!confirmCost("add-application")) return;
     setSaving(true);
     setTrackedId(null);
     try {
@@ -259,6 +309,22 @@ export default function App() {
       )}
 
       <main>
+        {ai?.demo && (
+          <div className="error" role="status">
+            [demo] read-only sample data. contact the developer for an account to try the ai.
+          </div>
+        )}
+        {ai && !ai.demo && ai.budgetUsd !== null && ai.spentUsd >= ai.budgetUsd && (
+          <div className="error" role="alert">
+            [budget] your ai budget (US$ {ai.budgetUsd.toFixed(2)}) is used up. contact the developer for more.
+          </div>
+        )}
+        {ai?.expired && !ai.demo && (
+          <div className="error" role="alert">
+            [key expired] the claude api key expired. contact the developer for a new key.
+          </div>
+        )}
+
         {error && (
           <div className="error" role="alert">
             [error] {error}
@@ -287,27 +353,34 @@ export default function App() {
             onSubmit={onSubmit}
             onStatusChange={onStatusChange}
             onDelete={onDelete}
+            onOpenCvMaker={openCvMaker}
           />
         )}
 
         {isDevRoute && <Dev session={session} />}
 
-        {isDiscoveryRoute && <Discovery onPromoted={() => void refresh()} />}
+        {isDiscoveryRoute && <Discovery isOwner={session.isMaster === true} onPromoted={() => void refresh()} />}
 
         {route === "cv-maker" && (
           <CvMaker
             apps={apps}
             hasResume={profile?.analysisStatus === "done"}
+            resumeFileName={profile?.fileName}
             masters={masters}
             market={market}
             docs={docs}
+            extras={extras}
+            focusId={cvFocus}
             generating={generating}
             uploadingMaster={uploadingMaster}
+            onFocus={setCvFocus}
             onMarketChange={setMarket}
             onUploadMaster={onUploadMaster}
             onDeleteMaster={onDeleteMaster}
             onGenerate={onGenerateDocs}
             onDeleteDocs={onDeleteDocs}
+            onRequestExtra={onRequestExtra}
+            onDeleteExtra={onDeleteExtra}
           />
         )}
       </main>

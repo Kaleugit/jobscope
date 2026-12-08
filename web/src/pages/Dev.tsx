@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type AccountSummary, type Session } from "../api";
-import { Dots } from "../common";
+import { Dots, PageIntro } from "../common";
 
 export function Dev({ session }: { session: Session }) {
   const [accounts, setAccounts] = useState<AccountSummary[] | null>(null);
@@ -31,7 +31,8 @@ export function Dev({ session }: { session: Session }) {
       await api.createAccount({
         username: String(data.get("username") ?? ""),
         password: String(data.get("password") ?? ""),
-        role: data.get("role") === "dev" ? "dev" : "user",
+        role: data.get("role") === "demo" ? "demo" : "tester",
+        budgetUsd: Number(data.get("budget") || 3),
         note: String(data.get("note") ?? "") || undefined,
       });
       form.reset();
@@ -40,6 +41,20 @@ export function Dev({ session }: { session: Session }) {
       setError((e as Error).message);
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function onBudget(account: AccountSummary) {
+    const answer = prompt(
+      `AI budget for ${account.username}, in US$ (spent so far: ${account.spentUsd.toFixed(2)}):`,
+      String(account.budgetUsd ?? 3)
+    );
+    if (answer === null) return;
+    try {
+      await api.setAccountBudget(account.username, Number(answer.replace(",", ".")));
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
 
@@ -52,6 +67,8 @@ export function Dev({ session }: { session: Session }) {
 
   return (
     <>
+      <PageIntro page="accounts">create and remove logins. each account has its own data.</PageIntro>
+
       <section className="block">
         <h2 className="block-label">{"//new account"}</h2>
         <form onSubmit={onCreate} className="form">
@@ -79,10 +96,14 @@ export function Dev({ session }: { session: Session }) {
             </div>
             <div className="field status-field">
               <label htmlFor="acc-role">role</label>
-              <select id="acc-role" name="role" defaultValue="user">
-                <option value="user">user</option>
-                <option value="dev">dev</option>
+              <select id="acc-role" name="role" defaultValue="tester">
+                <option value="tester">tester (uses ai, with a budget)</option>
+                <option value="demo">demo (read-only, no ai)</option>
               </select>
+            </div>
+            <div className="field status-field">
+              <label htmlFor="acc-budget">ai budget (us$)</label>
+              <input id="acc-budget" name="budget" type="number" min={0} max={1000} step="0.5" defaultValue={3} />
             </div>
           </div>
           <div className="field">
@@ -127,11 +148,17 @@ export function Dev({ session }: { session: Session }) {
                       <span className="app-role">{account.username}</span>
                       <span className="app-company">
                         {" //"}
-                        {account.role}
+                        {account.username === session.username ? "owner" : account.demo ? "demo" : "tester"}
                       </span>
                     </span>
                     <span className="tags">
                       {account.note && <span>{account.note}</span>}
+                      {!account.demo && (
+                        <span className="match-detail">
+                          ai: US$ {account.spentUsd.toFixed(2)}
+                          {account.budgetUsd === null ? " · no limit" : ` of ${account.budgetUsd.toFixed(2)}`}
+                        </span>
+                      )}
                       <span className="match-detail">
                         created {account.createdAt.slice(0, 10)}
                         {account.lastLoginAt
@@ -141,6 +168,11 @@ export function Dev({ session }: { session: Session }) {
                     </span>
                   </div>
                   <div className="app-actions">
+                    {account.budgetUsd !== null && (
+                      <button type="button" className="ghost-btn" onClick={() => onBudget(account)}>
+                        [budget]
+                      </button>
+                    )}
                     {account.username !== session.username && (
                       <button
                         className="ghost-btn"

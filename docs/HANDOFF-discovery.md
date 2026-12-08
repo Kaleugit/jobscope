@@ -1,5 +1,7 @@
 # Handoff: descoberta de vagas (Área do Dono)
 
+> **Atualização 2026-12-08.** O Gemini saiu: todo LLM agora é o Claude Haiku (`claude-haiku-5-5`, `api/src/lib/claude.ts`, saída estruturada na nota, `api/src/discovery/llm.ts`). A coleta deixou de ser agendada: só roda pelo botão "run" no topo do painel, e as janelas hoje/24h/48h viraram o filtro "published" da aba jobs. Entrou a Fonte Y Combinator (`sources/ycombinator.ts`, lê o JSON embutido nas páginas públicas de vagas, sem API). O que está abaixo sobre Gemini, cotas e agendamento é histórico.
+
 Estado em 2026-11-20, ao pausar o trabalho. Leia junto com `CONTEXT.md` (glossário) e `docs/adr/`.
 
 ## O que é

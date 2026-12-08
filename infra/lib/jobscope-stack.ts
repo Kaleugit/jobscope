@@ -3,11 +3,8 @@ import {
   Duration,
   RemovalPolicy,
   Stack,
-  TimeZone,
   type StackProps,
 } from "aws-cdk-lib";
-import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
-import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import {
   AttributeType,
   BillingMode,
@@ -38,6 +35,7 @@ import {
   WebIdentityPrincipal,
 } from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -101,8 +99,8 @@ export class JobscopeStack extends Stack {
       environment: {
         TABLE_NAME: table.tableName,
         RESUME_BUCKET: resumeBucket.bucketName,
-        GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? "",
-        GEMINI_MODEL: process.env.GEMINI_MODEL ?? "gemini-3.6-flash",
+        ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? "",
+        ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL ?? "claude-haiku-5-5",
       },
     });
     table.grantReadWriteData(analyzeFn);
@@ -114,25 +112,24 @@ export class JobscopeStack extends Stack {
       })
     );
 
-    // ── Discovery: job collection, filters, Gemini, alert ───────────────
-    // One run per schedule; a DynamoDB lease keeps runs from overlapping.
+    // ── Discovery: job collection, filters, Claude, alert ───────────────
+    // Runs only when the owner presses "run" (no schedule); a DynamoDB lease
+    // keeps two presses from overlapping.
     const discoveryFn = new NodejsFunction(this, "DiscoveryFn", {
       entry: join(__dirname, "../../api/src/handlers/discovery.ts"),
       runtime: Runtime.NODEJS_22_X,
       timeout: Duration.minutes(15),
       memorySize: 512,
-      // An async retry would only re-run a whole collection; the next schedule does that.
+      // An async retry would re-run a whole collection, tokens included; the owner presses run again.
       retryAttempts: 0,
       environment: {
         TABLE_NAME: table.tableName,
         HIMALAYAS_API_KEY: process.env.HIMALAYAS_API_KEY ?? "",
         REBASE_API_TOKEN: process.env.REBASE_API_TOKEN ?? "",
-        GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? "",
-        // Its own model: free-tier quotas are per model, so the demo keeps its quota.
-        GEMINI_DISCOVERY_MODEL: process.env.GEMINI_DISCOVERY_MODEL ?? "gemini-3.5-flash-lite",
-        DISCOVERY_MAX_LLM_CALLS: process.env.DISCOVERY_MAX_LLM_CALLS ?? "15",
-        DISCOVERY_LLM_INTERVAL_MS: process.env.DISCOVERY_LLM_INTERVAL_MS ?? "10000",
-        DISCOVERY_THINKING_LEVEL: process.env.DISCOVERY_THINKING_LEVEL ?? "low",
+        ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? "",
+        ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL ?? "claude-haiku-5-5",
+        // Each call scores 8 jobs; the cap bounds what one press of "run" can spend.
+        DISCOVERY_MAX_LLM_CALLS: process.env.DISCOVERY_MAX_LLM_CALLS ?? "30",
       },
     });
     table.grantReadWriteData(discoveryFn);
@@ -143,25 +140,6 @@ export class JobscopeStack extends Stack {
         resources: ["*"],
       })
     );
-
-    // 07:00 so the night's jobs are ready on waking; 13:00 for what US
-    // companies post in their morning. Weekdays only: the owner applies Monday
-    // to Friday, and Monday 07:00 picks up the weekend. Brazil time, DST-proof.
-    for (const [id, hour] of [["DiscoveryMorning", "7"], ["DiscoveryAfternoon", "13"]] as const) {
-      new Schedule(this, id, {
-        schedule: ScheduleExpression.cron({
-          minute: "0",
-          hour,
-          weekDay: "MON-FRI",
-          timeZone: TimeZone.AMERICA_SAO_PAULO,
-        }),
-        target: new LambdaInvoke(discoveryFn, {
-          input: ScheduleTargetInput.fromObject({ trigger: "schedule" }),
-          retryAttempts: 0,
-        }),
-        description: `Job discovery run at ${hour}:00 America/Sao_Paulo`,
-      });
-    }
 
     // ── HTTP API ────────────────────────────────────────────────────────
     const apiFn = new NodejsFunction(this, "ApiFn", {
@@ -174,6 +152,11 @@ export class JobscopeStack extends Stack {
         ANALYZE_QUEUE_URL: analyzeQueue.queueUrl,
         RESUME_BUCKET: resumeBucket.bucketName,
         TOKEN_SECRET: process.env.TOKEN_SECRET ?? "",
+        // Not the key: a one-way hash of it (same as api/src/lib/ai-key.ts), so
+        // the API can tell whether the key Claude refused is still the one deployed.
+        ANTHROPIC_KEY_ID: process.env.ANTHROPIC_API_KEY
+          ? createHash("sha256").update(process.env.ANTHROPIC_API_KEY).digest("hex").slice(0, 16)
+          : "",
       },
     });
     table.grantReadWriteData(apiFn);
@@ -202,9 +185,11 @@ export class JobscopeStack extends Stack {
     const routes: [string, HttpMethod][] = [
       ["/auth/login", HttpMethod.POST],
       ["/auth/me", HttpMethod.GET],
+      ["/ai/status", HttpMethod.GET],
       ["/auth/accounts", HttpMethod.GET],
       ["/auth/accounts", HttpMethod.POST],
       ["/auth/accounts/{username}", HttpMethod.DELETE],
+      ["/auth/accounts/{username}", HttpMethod.PATCH],
       ["/applications", HttpMethod.GET],
       ["/applications", HttpMethod.POST],
       ["/applications/{id}", HttpMethod.GET],
@@ -222,6 +207,9 @@ export class JobscopeStack extends Stack {
       ["/docs", HttpMethod.GET],
       ["/docs", HttpMethod.POST],
       ["/docs/{id}", HttpMethod.DELETE],
+      ["/extras", HttpMethod.GET],
+      ["/extras", HttpMethod.POST],
+      ["/extras/{id}", HttpMethod.DELETE],
       // Owner Area (master account only, checked in the handler)
       ["/discovery/run", HttpMethod.POST],
       ["/discovery/jobs", HttpMethod.GET],

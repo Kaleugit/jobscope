@@ -1,5 +1,6 @@
-// Owner Area HTTP routes. The caller has already checked the master account;
-// nothing here is reachable by any other account.
+// Discovery HTTP routes. Every account has its own discovery: the jobs are
+// shared, the evaluations, settings and runs are the caller's (workspacePk).
+// Only the owner manages the ATS companies and the e-mail alert.
 
 import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE_NAME } from "../lib/db";
@@ -10,16 +11,18 @@ import {
   DISC_COMPANY_PK,
   DISC_JOB_PK,
   DISC_JOBDESC_PK,
-  DISC_RUN_PK,
+  evalSk,
+  RETENTION_MS,
   type AtsKind,
   type Company,
   type DiscoveredJob,
   type DiscoverySettings,
   type JobDescription,
+  type JobEval,
   type Run,
 } from "./model";
-import { getSettings } from "./score";
-import { discardJob, dynamoStore } from "./store";
+import { evaluationsOf, getSettings, scorableJobs, viewFor } from "./score";
+import { dynamoStore } from "./store";
 
 export interface RouteResult {
   status: number;
@@ -29,11 +32,15 @@ export interface RouteResult {
 const ok = (body: unknown, status = 200): RouteResult => ({ status, body });
 const bad = (error: string, status = 400): RouteResult => ({ status, body: { error } });
 
-export const WINDOWS = ["today", "24h", "48h", "7d"] as const;
+// "all" is what the panel asks for: every job still kept, with the age filter
+// applied on the page. The narrower windows stay for direct API use.
+export const WINDOWS = ["today", "12h", "24h", "48h", "7d", "all"] as const;
 export type JobWindow = (typeof WINDOWS)[number];
 
 /** Start of the window. "today" is since midnight in Brazil, not UTC. */
 export function windowStart(window: JobWindow, now = new Date()): Date {
+  if (window === "all") return new Date(now.getTime() - RETENTION_MS);
+  if (window === "12h") return new Date(now.getTime() - 12 * 3600_000);
   if (window === "24h") return new Date(now.getTime() - 24 * 3600_000);
   if (window === "48h") return new Date(now.getTime() - 48 * 3600_000);
   if (window === "7d") return new Date(now.getTime() - 7 * 24 * 3600_000);
@@ -75,78 +82,98 @@ async function applicationStatuses(workspacePk: string): Promise<Map<string, str
 
 async function listJobs(params: Record<string, string | undefined>, workspacePk: string): Promise<RouteResult> {
   const window = (WINDOWS as readonly string[]).includes(params.window ?? "") ? (params.window as JobWindow) : "today";
-  const jobs = await dynamoStore.recentJobs(windowStart(window));
-  const statuses = await applicationStatuses(workspacePk);
+  const [jobs, evaluations, statuses] = await Promise.all([
+    dynamoStore.recentJobs(windowStart(window)),
+    evaluationsOf(dynamoStore, workspacePk),
+    applicationStatuses(workspacePk),
+  ]);
   const counts = { main: 0, pending: 0, review: 0 };
-  const out = jobs.map((job) => {
-    counts[viewOf(job)]++;
-    return summary(job, job.applicationId ? statuses.get(job.applicationId) : undefined);
-  });
-  return ok({ window, since: windowStart(window).toISOString(), counts, jobs: out });
+  const out = [];
+  for (const job of jobs) {
+    const evaluation = evaluations.get(job.jobKey);
+    // Not judged by this person yet, or discarded by them: not shown.
+    if (!evaluation || evaluation.discardReason) continue;
+    const view = viewFor(job, evaluation);
+    counts[viewOf(view)]++;
+    out.push(summary(view, view.applicationId ? statuses.get(view.applicationId) : undefined));
+  }
+  // Jobs collected that this person has not judged: their next run scores them.
+  const unseen = (await scorableJobs(dynamoStore)).filter((j) => !evaluations.has(j.jobKey)).length;
+  return ok({ window, since: windowStart(window).toISOString(), counts: { ...counts, unseen }, jobs: out });
 }
 
-async function getJob(key: string): Promise<RouteResult> {
+async function getJob(key: string, workspacePk: string): Promise<RouteResult> {
   const job = await dynamoStore.get<DiscoveredJob>(DISC_JOB_PK, key);
   if (!job) return bad("not found", 404);
+  const evaluation = await dynamoStore.get<JobEval>(workspacePk, evalSk(key));
   const description = await dynamoStore.get<JobDescription>(DISC_JOBDESC_PK, key);
-  return ok({ ...summary(job), description: description?.description ?? "" });
+  return ok({ ...summary(viewFor(job, evaluation)), description: description?.description ?? "" });
 }
 
-/** The owner discards a job: same as any discard, deleted now with a Fingerprint. */
-async function discardByOwner(key: string): Promise<RouteResult> {
-  const job = await dynamoStore.get<DiscoveredJob>(DISC_JOB_PK, key);
-  if (!job) return bad("not found", 404);
-  if (job.triage === "promoted") return bad("this job is already an application");
-  await discardJob(dynamoStore, key);
+/** The person discards a job: hidden for them, never scored again for them. Others still see it. */
+async function discardByOwner(key: string, workspacePk: string): Promise<RouteResult> {
+  const evaluation = await dynamoStore.get<JobEval>(workspacePk, evalSk(key));
+  if (!evaluation) return bad("not found", 404);
+  if (evaluation.triage === "promoted") return bad("this job is already an application");
+  await dynamoStore.put<JobEval>({ ...evaluation, discardReason: "descartada por você" });
   return ok({ discarded: true });
 }
 
 /** Called by the applications handler, which owns application creation. */
-export async function markPromoted(key: string, applicationId: string): Promise<DiscoveredJob | undefined> {
+export async function markPromoted(key: string, applicationId: string, workspacePk: string): Promise<JobEval | undefined> {
   const job = await dynamoStore.get<DiscoveredJob>(DISC_JOB_PK, key);
-  if (!job) return undefined;
-  const next: DiscoveredJob = {
-    ...job,
+  const evaluation = await dynamoStore.get<JobEval>(workspacePk, evalSk(key));
+  if (!job || !evaluation) return undefined;
+  const at = new Date().toISOString();
+  const next: JobEval = {
+    ...evaluation,
     triage: "promoted",
     applicationId,
-    triageHistory: [...job.triageHistory, { triage: "promoted", at: new Date().toISOString() }],
+    triageHistory: [...evaluation.triageHistory, { triage: "promoted", at }],
   };
-  // Promoted jobs are kept forever: drop the 30-day expiry from job and text.
+  // Promoted is kept for good: the evaluation, the shared job and its text.
   delete next.ttl;
   await dynamoStore.put(next);
+  if (!job.pinned || job.ttl) {
+    const pinned: DiscoveredJob = { ...job, pinned: true };
+    delete pinned.ttl;
+    await dynamoStore.put(pinned);
+  }
   const description = await dynamoStore.get<JobDescription>(DISC_JOBDESC_PK, key);
-  if (description) {
+  if (description?.ttl) {
     delete description.ttl;
     await dynamoStore.put(description);
   }
   return next;
 }
 
-export async function jobForPromotion(key: string) {
+export async function jobForPromotion(key: string, workspacePk: string) {
   const job = await dynamoStore.get<DiscoveredJob>(DISC_JOB_PK, key);
   if (!job) return undefined;
+  const evaluation = await dynamoStore.get<JobEval>(workspacePk, evalSk(key));
   const description = await dynamoStore.get<JobDescription>(DISC_JOBDESC_PK, key);
-  return { job, description: description?.description ?? "" };
+  return { job: viewFor(job, evaluation), description: description?.description ?? "" };
 }
 
-async function listRuns(): Promise<RouteResult> {
-  const runs = await dynamoStore.query<Run>(DISC_RUN_PK, { newestFirst: true, limit: 10 });
+async function listRuns(workspacePk: string): Promise<RouteResult> {
+  const runs = await dynamoStore.query<Run>(workspacePk, { skBeginsWith: "DRUN#", newestFirst: true, limit: 10 });
   return ok(runs.map(({ pk: _pk, ...run }) => run));
 }
 
 const MAX_PROFILE = 8_000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-async function readSettings(): Promise<RouteResult> {
-  const { pk: _pk, sk: _sk, ...settings } = await getSettings(dynamoStore);
+async function readSettings(workspacePk: string, isOwner: boolean): Promise<RouteResult> {
+  const { pk: _pk, sk: _sk, ...settings } = await getSettings(dynamoStore, workspacePk, isOwner);
   return ok(settings);
 }
 
-async function writeSettings(body: Record<string, unknown>): Promise<RouteResult> {
-  const current = await getSettings(dynamoStore);
+async function writeSettings(body: Record<string, unknown>, workspacePk: string, isOwner: boolean): Promise<RouteResult> {
+  const current = await getSettings(dynamoStore, workspacePk, isOwner);
   const next: DiscoverySettings = { ...current, updatedAt: new Date().toISOString() };
 
-  if (body.alertEmail !== undefined) {
+  // The e-mail alert is the owner's: SES in sandbox can only write to him.
+  if (isOwner && body.alertEmail !== undefined) {
     const email = String(body.alertEmail).trim().toLowerCase();
     if (email && !EMAIL.test(email)) return bad("alertEmail is not an e-mail address");
     if (email !== (current.alertEmail ?? "")) {
@@ -155,7 +182,7 @@ async function writeSettings(body: Record<string, unknown>): Promise<RouteResult
       next.alertEmailStatus = email ? "pending" : undefined;
     }
   }
-  if (body.alertThreshold !== undefined) {
+  if (isOwner && body.alertThreshold !== undefined) {
     const n = Number(body.alertThreshold);
     if (!Number.isInteger(n) || n < 0 || n > 100) return bad("alertThreshold must be an integer from 0 to 100");
     next.alertThreshold = n;
@@ -228,21 +255,24 @@ export async function discoveryRoute(
   path: Record<string, string | undefined>,
   query: Record<string, string | undefined>,
   body: Record<string, unknown>,
-  workspacePk: string
+  workspacePk: string,
+  isOwner: boolean
 ): Promise<RouteResult | undefined> {
+  // The ATS company list is shared and the owner's to manage.
+  if (routeKey.includes("/discovery/companies") && !isOwner) return bad(`unknown route: ${routeKey}`, 404);
   switch (routeKey) {
     case "GET /discovery/jobs":
       return listJobs(query, workspacePk);
     case "GET /discovery/jobs/{key}":
-      return getJob(path.key ?? "");
+      return getJob(path.key ?? "", workspacePk);
     case "DELETE /discovery/jobs/{key}":
-      return discardByOwner(path.key ?? "");
+      return discardByOwner(path.key ?? "", workspacePk);
     case "GET /discovery/runs":
-      return listRuns();
+      return listRuns(workspacePk);
     case "GET /discovery/settings":
-      return readSettings();
+      return readSettings(workspacePk, isOwner);
     case "PUT /discovery/settings":
-      return writeSettings(body);
+      return writeSettings(body, workspacePk, isOwner);
     case "GET /discovery/companies":
       return listCompanies();
     case "POST /discovery/companies":

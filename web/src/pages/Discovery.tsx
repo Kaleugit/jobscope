@@ -6,21 +6,27 @@ import {
   type DiscoveryRun,
   type DiscoverySettings,
   type JobsPage,
-  type JobWindow,
 } from "../api";
-import { Dots, SkeletonList } from "../common";
+import { Dots, PageIntro, SkeletonList } from "../common";
+import { confirmCost } from "../cost";
 
-// The Owner Area: remote international jobs open to Brazil, collected at 07:00
-// and 13:00, filtered by rules and scored by Work Nature. Master account only.
+// The Owner Area: remote international jobs open to Brazil, filtered by rules
+// and scored by Work Nature. Collected only when the owner presses "run": jobs
+// pile up with their age, and the age filter picks the slice to look at.
 
 type Tab = "jobs" | "review" | "runs" | "settings";
 const TABS: Tab[] = ["jobs", "review", "runs", "settings"];
-const WINDOWS: { id: JobWindow; label: string }[] = [
-  { id: "today", label: "today" },
-  { id: "24h", label: "24h" },
-  { id: "48h", label: "48h" },
-  { id: "7d", label: "7d" },
+
+type Age = "all" | "12h" | "24h" | "48h" | "7d";
+const AGES: { id: Age; label: string; hours: number }[] = [
+  { id: "12h", label: "last 12h", hours: 12 },
+  { id: "24h", label: "last 24h", hours: 24 },
+  { id: "48h", label: "last 48h", hours: 48 },
+  { id: "7d", label: "last 7 days", hours: 7 * 24 },
+  { id: "all", label: "any age", hours: Infinity },
 ];
+const withinAge = (job: DiscoveredJob, age: Age) =>
+  Date.now() - new Date(job.publishedAt).getTime() <= (AGES.find((a) => a.id === age)?.hours ?? Infinity) * 3_600_000;
 
 function ago(iso: string): string {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -38,26 +44,65 @@ const CONTRACT_LABEL: Record<string, string> = {
   unknown: "contract ?",
 };
 
-export function Discovery({ onPromoted }: { onPromoted: () => void }) {
+export function Discovery({ isOwner, onPromoted }: { isOwner: boolean; onPromoted: () => void }) {
   const [tab, setTab] = useState<Tab>("jobs");
-  const [span, setSpan] = useState<JobWindow>("today");
+  const [age, setAge] = useState<Age>("48h");
   const [page, setPage] = useState<JobsPage | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [runs, setRuns] = useState<DiscoveryRun[] | null>(null);
+  const [running, setRunning] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setPage(await api.discovery.jobs(span));
+      setPage(await api.discovery.jobs("all"));
       setError("");
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [span]);
+  }, []);
+
+  const loadRuns = useCallback(async () => {
+    try {
+      setRuns(await api.discovery.runs());
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
 
   useEffect(() => {
-    setPage(null);
     void load();
-  }, [load]);
+    void loadRuns();
+  }, [load, loadRuns]);
+
+  // After pressing run, poll until a run newer than the press shows up finished.
+  const [pressedAt, setPressedAt] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(async () => {
+      const list = await api.discovery.runs().catch(() => null);
+      if (!list) return;
+      setRuns(list);
+      const last = list[0];
+      if (last?.finishedAt && new Date(last.startedAt).getTime() >= pressedAt - 60_000) {
+        setRunning(false);
+        void load();
+      }
+    }, 10_000);
+    return () => clearInterval(id);
+  }, [running, pressedAt, load]);
+
+  async function runNow() {
+    if (!confirmCost("discovery-run")) return;
+    setError("");
+    try {
+      await api.discovery.run();
+      setPressedAt(Date.now());
+      setRunning(true);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   async function act(key: string, action: () => Promise<unknown>) {
     setBusy(key);
@@ -72,11 +117,13 @@ export function Discovery({ onPromoted }: { onPromoted: () => void }) {
     }
   }
 
-  const promote = (job: DiscoveredJob) =>
-    act(job.jobKey, async () => {
+  const promote = (job: DiscoveredJob) => {
+    if (!confirmCost("promote-job")) return;
+    void act(job.jobKey, async () => {
       await api.discovery.promote(job.jobKey);
       onPromoted();
     });
+  };
   // Discarded is gone: deleted for good, nothing to restore.
   const discard = (job: DiscoveredJob) => {
     if (!confirm(`Discard "${job.title}" at ${job.company}? It is deleted for good.`)) return;
@@ -85,8 +132,38 @@ export function Discovery({ onPromoted }: { onPromoted: () => void }) {
 
   return (
     <>
+      <PageIntro page="discovery">
+        press run to collect remote tech jobs (software, data, ai) open to brazil, scored by how well they fit you.
+        filter by age and send the good ones to your wishlist.
+      </PageIntro>
+
       <section className="block">
-        <h2 className="block-label">{"//discovery"}</h2>
+        <div className="disc-window disc-run-bar">
+          <button type="button" className="boxed-btn" onClick={runNow} disabled={running}>
+            {running ? (
+              <>
+                running
+                <Dots />
+              </>
+            ) : (
+              "run"
+            )}
+          </button>
+          <span className="block-note disc-counts">
+            {running
+              ? "running. takes a few minutes."
+              : runs?.[0]
+                ? `last run ${ago(runs[0].startedAt)} ago, ${runs[0].newJobs} new jobs.`
+                : "no runs yet."}
+          </span>
+        </div>
+        <p className="block-note disc-profile-note">
+          {"jobs are scored against a summary of your resume from //dashboard. to describe yourself in your own words, "}
+          <button type="button" className="link-btn" onClick={() => setTab("settings")}>
+            write a profile in settings
+          </button>
+          .
+        </p>
         <div className="toggle disc-tabs" role="tablist" aria-label="Discovery sections">
           {TABS.map((t) => (
             <button
@@ -102,26 +179,13 @@ export function Discovery({ onPromoted }: { onPromoted: () => void }) {
             </button>
           ))}
         </div>
-        {(tab === "jobs" || tab === "review") && (
+        {(tab === "jobs" || tab === "review") && page && (
           <div className="disc-window">
-            <div className="toggle" role="group" aria-label="Published within">
-              {WINDOWS.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  className={`toggle-option${w.id === span ? " active" : ""}`}
-                  aria-pressed={w.id === span}
-                  onClick={() => setSpan(w.id)}
-                >
-                  {w.label}
-                </button>
-              ))}
-            </div>
-            {page && (
-              <span className="block-note disc-counts">
-                {page.counts.main} scored · {page.counts.pending} waiting for the llm · {page.counts.review} to review
-              </span>
-            )}
+            <span className="block-note disc-counts">
+              {page.counts.main} scored · {page.counts.review} to review
+              {page.counts.pending + page.counts.unseen > 0 &&
+                ` · ${page.counts.pending + page.counts.unseen} not scored yet: press run`}
+            </span>
           </div>
         )}
       </section>
@@ -132,10 +196,12 @@ export function Discovery({ onPromoted }: { onPromoted: () => void }) {
         </div>
       )}
 
-      {tab === "jobs" && <JobsTab page={page} busy={busy} onPromote={promote} onDiscard={discard} />}
+      {tab === "jobs" && (
+        <JobsTab page={page} age={age} onAgeChange={setAge} busy={busy} onPromote={promote} onDiscard={discard} />
+      )}
       {tab === "review" && <ReviewTab page={page} busy={busy} onPromote={promote} onDiscard={discard} />}
-      {tab === "runs" && <RunsTab onRan={load} />}
-      {tab === "settings" && <SettingsTab />}
+      {tab === "runs" && <RunsTab runs={runs} />}
+      {tab === "settings" && <SettingsTab isOwner={isOwner} />}
     </>
   );
 }
@@ -148,11 +214,15 @@ type TriageFilter = "all" | "new" | "promoted";
 
 function JobsTab({
   page,
+  age,
+  onAgeChange,
   busy,
   onPromote,
   onDiscard,
 }: {
   page: JobsPage | null;
+  age: Age;
+  onAgeChange: (age: Age) => void;
   busy: string | null;
   onPromote: (job: DiscoveredJob) => void;
   onDiscard: (job: DiscoveredJob) => void;
@@ -165,12 +235,13 @@ function JobsTab({
   const visible = useMemo(() => {
     const jobs = (page?.jobs ?? []).filter((j) => j.llmStatus !== "review");
     return jobs
+      .filter((j) => withinAge(j, age))
       .filter((j) => bucket === "all" || j.latam?.bucket === bucket)
       .filter((j) => market === "all" || (market === "local" ? j.localMarket : !j.localMarket))
       .filter((j) => source === "all" || j.sources.some((s) => sourceName(s.source) === source))
       .filter((j) => triage === "all" || j.triage === triage)
       .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.publishedAt.localeCompare(a.publishedAt));
-  }, [page, bucket, market, source, triage]);
+  }, [page, age, bucket, market, source, triage]);
 
   const sources = useMemo(
     () => [...new Set((page?.jobs ?? []).flatMap((j) => j.sources.map((s) => sourceName(s.source))))].sort(),
@@ -180,6 +251,16 @@ function JobsTab({
   return (
     <section className="block">
       <div className="disc-filters">
+        <label className="field">
+          <span>published</span>
+          <select value={age} onChange={(e) => onAgeChange(e.target.value as Age)}>
+            {AGES.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="field">
           <span>latam</span>
           <select value={bucket} onChange={(e) => setBucket(e.target.value as Bucket)}>
@@ -212,14 +293,14 @@ function JobsTab({
           <select value={triage} onChange={(e) => setTriage(e.target.value as TriageFilter)}>
             <option value="all">all</option>
             <option value="new">not decided</option>
-            <option value="promoted">promoted</option>
+            <option value="promoted">in wishlist</option>
           </select>
         </label>
       </div>
 
       {page === null && <SkeletonList />}
       {page !== null && visible.length === 0 && (
-        <p className="empty">no jobs in this window with these filters. try 24h or 48h.</p>
+        <p className="empty">no jobs with these filters. widen "published", or press run to collect.</p>
       )}
       {visible.length > 0 && (
         <ul className="apps">
@@ -295,9 +376,9 @@ function JobRow({
             type="button"
             className="ghost-btn disc-promote"
             onClick={() => onPromote(job)}
-            title="Becomes an application in wishlist (I want to apply). Mark it applied there once you do."
+            title="Goes to //applications as wishlist (I want to apply). Mark it applied there once you do."
           >
-            [promote]
+            [wishlist]
           </button>
         )}
         {!busy && job.triage === "new" && onDiscard && (
@@ -330,7 +411,7 @@ function ReviewTab({
         jobs whose llm answer failed the deterministic checks (invalid output, or a latam quote not found in the posting). open the posting and decide.
       </p>
       {page === null && <SkeletonList />}
-      {page !== null && jobs.length === 0 && <p className="empty">nothing to review in this window.</p>}
+      {page !== null && jobs.length === 0 && <p className="empty">nothing to review.</p>}
       {jobs.length > 0 && (
         <ul className="apps">
           {jobs.map((job) => (
@@ -344,64 +425,10 @@ function ReviewTab({
 
 // ── runs ─────────────────────────────────────────────────────────────────
 
-function RunsTab({ onRan }: { onRan: () => void }) {
-  const [runs, setRuns] = useState<DiscoveryRun[] | null>(null);
-  const [started, setStarted] = useState(false);
-  const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      setRuns(await api.discovery.runs());
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // After a manual start, poll until a newer run shows up finished.
-  useEffect(() => {
-    if (!started) return;
-    const id = setInterval(async () => {
-      const list = await api.discovery.runs().catch(() => null);
-      if (!list) return;
-      setRuns(list);
-      if (list[0]?.trigger === "manual" && list[0].finishedAt && Date.now() - new Date(list[0].finishedAt).getTime() < 15 * 60_000) {
-        setStarted(false);
-        onRan();
-      }
-    }, 10_000);
-    return () => clearInterval(id);
-  }, [started, onRan]);
-
-  async function runNow() {
-    setError("");
-    try {
-      await api.discovery.run();
-      setStarted(true);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-
+function RunsTab({ runs }: { runs: DiscoveryRun[] | null }) {
   const last = runs?.[0];
   return (
     <section className="block">
-      <div className="disc-window">
-        <button type="button" className="boxed-btn" onClick={runNow} disabled={started}>
-          {started ? (
-            <>
-              running
-              <Dots />
-            </>
-          ) : (
-            "run now"
-          )}
-        </button>
-        <span className="block-note disc-counts">scheduled at 07:00 and 13:00 (brazil). a run takes a few minutes.</span>
-      </div>
-      {error && <p className="status-failed">{error}</p>}
       {runs === null && <SkeletonList />}
       {runs !== null && runs.length === 0 && <p className="empty">no runs yet.</p>}
       {last && (
@@ -412,13 +439,23 @@ function RunsTab({ onRan }: { onRan: () => void }) {
           </h3>
           <div className="stats">
             <Stat value={last.newJobs} label="new jobs" />
+            {typeof last.costUsd === "number" && <Stat value={`$${last.costUsd.toFixed(3)}`} label="cost" />}
             <Stat value={last.evaluation?.scored ?? 0} label="scored" />
             <Stat value={last.llmCalls} label="llm calls" />
             <Stat value={last.evaluation?.pending ?? 0} label="still pending" />
             <Stat value={last.alertsSent} label="e-mailed" />
           </div>
           {last.evaluation?.llmStoppedBy && (
-            <p className="status-failed">llm stopped by the {last.evaluation.llmStoppedBy === "quota" ? "daily quota" : "per-run cap"}; the rest is scored next run.</p>
+            <p className="status-failed">
+              {last.evaluation.llmStoppedBy === "budget"
+                ? "stopped: your ai budget is used up. contact the developer for more."
+                : `llm stopped by ${last.evaluation.llmStoppedBy === "quota" ? "the api (rate limit or credit)" : "the per-run cap"}; the rest is scored next run.`}
+            </p>
+          )}
+          {last.reusedCollectionAt && (
+            <p className="block-note">
+              used the collection from {new Date(last.reusedCollectionAt).toLocaleTimeString("pt-BR")}: someone collected minutes before.
+            </p>
           )}
           {last.evaluation?.alertSkipped && <p className="block-note">alert: {last.evaluation.alertSkipped}</p>}
           {last.evaluation?.llmErrors?.map((e) => (
@@ -460,7 +497,7 @@ function RunsTab({ onRan }: { onRan: () => void }) {
   );
 }
 
-function Stat({ value, label }: { value: number; label: string }) {
+function Stat({ value, label }: { value: number | string; label: string }) {
   return (
     <div className="stat">
       <div className="stat-value">{value}</div>
@@ -471,7 +508,7 @@ function Stat({ value, label }: { value: number; label: string }) {
 
 // ── settings ─────────────────────────────────────────────────────────────
 
-function SettingsTab() {
+function SettingsTab({ isOwner }: { isOwner: boolean }) {
   const [settings, setSettings] = useState<DiscoverySettings | null>(null);
   const [companies, setCompanies] = useState<AtsCompany[] | null>(null);
   const [message, setMessage] = useState("");
@@ -480,13 +517,14 @@ function SettingsTab() {
 
   const load = useCallback(async () => {
     try {
-      const [s, c] = await Promise.all([api.discovery.settings(), api.discovery.companies()]);
+      // The ATS company list is shared and only the owner manages it.
+      const [s, c] = await Promise.all([api.discovery.settings(), isOwner ? api.discovery.companies() : Promise.resolve([])]);
       setSettings(s);
       setCompanies(c.sort((a, b) => b.latamJobsSeen - a.latamJobsSeen || a.name.localeCompare(b.name)));
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [isOwner]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -499,8 +537,9 @@ function SettingsTab() {
     setMessage("");
     try {
       const saved = await api.discovery.saveSettings({
-        alertEmail: String(data.get("alertEmail") ?? ""),
-        alertThreshold: Number(data.get("alertThreshold")),
+        ...(isOwner
+          ? { alertEmail: String(data.get("alertEmail") ?? ""), alertThreshold: Number(data.get("alertThreshold")) }
+          : {}),
         minScore: Number(data.get("minScore")),
         ownerYears: Number(data.get("ownerYears")),
         adherenceProfile: String(data.get("adherenceProfile") ?? ""),
@@ -548,18 +587,21 @@ function SettingsTab() {
   return (
     <>
       <section className="block">
-        <h2 className="block-label">{"//alert and filters"}</h2>
+        <h2 className="block-label">{isOwner ? "//alert and filters" : "//filters"}</h2>
         <form className="form" onSubmit={save}>
           <div className="form-row">
-            <div className="field">
-              <label htmlFor="alertEmail">alert e-mail</label>
-              <input id="alertEmail" name="alertEmail" type="email" defaultValue={settings.alertEmail ?? ""} autoComplete="email" />
-
-            </div>
-            <div className="field">
-              <label htmlFor="alertThreshold">alert from score</label>
-              <input id="alertThreshold" name="alertThreshold" type="number" min={0} max={100} defaultValue={settings.alertThreshold} />
-            </div>
+            {isOwner && (
+              <>
+                <div className="field">
+                  <label htmlFor="alertEmail">alert e-mail</label>
+                  <input id="alertEmail" name="alertEmail" type="email" defaultValue={settings.alertEmail ?? ""} autoComplete="email" />
+                </div>
+                <div className="field">
+                  <label htmlFor="alertThreshold">alert from score</label>
+                  <input id="alertThreshold" name="alertThreshold" type="number" min={0} max={100} defaultValue={settings.alertThreshold} />
+                </div>
+              </>
+            )}
             <div className="field">
               <label htmlFor="minScore">show from score</label>
               <input id="minScore" name="minScore" type="number" min={0} max={100} defaultValue={settings.minScore} />
@@ -569,6 +611,7 @@ function SettingsTab() {
               <input id="ownerYears" name="ownerYears" type="number" min={0} max={40} defaultValue={settings.ownerYears} />
             </div>
           </div>
+          {isOwner && (
           <p className="block-note disc-inline-note">
             {"alert e-mail: "}
             {settings.alertEmail
@@ -577,9 +620,12 @@ function SettingsTab() {
                 : `waiting for the aws confirmation link${settings.verifiedAlertEmail ? `; alerts still go to ${settings.verifiedAlertEmail}` : ""}`
               : "none, no alerts"}
           </p>
+          )}
           <div className="field">
-            <label htmlFor="adherenceProfile">adherence profile (sent to the llm to score jobs; no contact data)</label>
-            <textarea id="adherenceProfile" name="adherenceProfile" rows={16} defaultValue={settings.adherenceProfile} />
+            <label htmlFor="adherenceProfile">
+              profile the jobs are scored against (no contact data). empty: a summary of your resume is used.
+            </label>
+            <textarea id="adherenceProfile" name="adherenceProfile" rows={12} defaultValue={settings.adherenceProfile} />
           </div>
           <div>
             <button type="submit" className="boxed-btn" disabled={saving}>
@@ -598,6 +644,7 @@ function SettingsTab() {
         </form>
       </section>
 
+      {isOwner && (
       <section className="block">
         <h2 className="block-label">{"//ats companies"}</h2>
         <p className="block-note">latam = jobs seen open to brazil. over time this shows which companies really hire here.</p>
@@ -657,6 +704,7 @@ function SettingsTab() {
           </div>
         </form>
       </section>
+      )}
     </>
   );
 }

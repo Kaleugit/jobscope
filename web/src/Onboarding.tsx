@@ -29,21 +29,27 @@ interface Step {
   body: string;
 }
 
+// Same order as the pages: the tour starts where the person lands, the dashboard.
 const STEPS: Step[] = [
-  {
-    label: "//applications",
-    title: "paste a job link",
-    body: "that is the only input. the page is read for you and company, role and required skills are filled in.",
-  },
   {
     label: "//dashboard",
     title: "upload your resume",
-    body: "your skills are matched against every job you saved, so you see what the market asks for and what you are missing.",
+    body: "once. it shows which skills your saved jobs ask for and which you lack.",
+  },
+  {
+    label: "//applications",
+    title: "paste a job link",
+    body: "company, role and skills are filled in. track each job by status.",
   },
   {
     label: "//cv-maker",
-    title: "generate the documents",
-    body: "add a master profile and get a resume and a cover letter written for one specific posting, one page each.",
+    title: "write for one job",
+    body: "resume, cover letter, linkedin messages, e-mail and form answers. only when you ask.",
+  },
+  {
+    label: "//discovery",
+    title: "find jobs",
+    body: "press run to collect remote tech jobs open to brazil, scored by how well they fit your resume. send the good ones to your wishlist.",
   },
 ];
 
@@ -54,9 +60,10 @@ export function Onboarding({
   username: string;
   onClose: () => void;
 }) {
+  const steps = STEPS;
   const [step, setStep] = useState(0);
-  const current = STEPS[step];
-  const last = step === STEPS.length - 1;
+  const current = steps[step];
+  const last = step === steps.length - 1;
 
   function close() {
     markOnboarded(username);
@@ -77,7 +84,7 @@ export function Onboarding({
         <div className="tour-head">
           <span className="block-label">{current.label}</span>
           <span className="tour-count">
-            {step + 1}/{STEPS.length}
+            {step + 1}/{steps.length}
           </span>
         </div>
 

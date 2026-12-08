@@ -90,12 +90,36 @@ export interface GeneratedDocs {
   createdAt: string;
 }
 
+/** Whether the Claude key still works, and what this account may still spend. */
+export interface AiStatus {
+  expired: boolean;
+  demo: boolean;
+  /** null: no limit. */
+  budgetUsd: number | null;
+  spentUsd: number;
+}
+
+export type ExtraKind = "linkedin-short" | "linkedin-medium" | "email" | "answer";
+
+/** A short text for one application: LinkedIn message, e-mail or form answer. */
+export interface Extra {
+  id: string;
+  applicationId: string;
+  kind: ExtraKind;
+  market: Market;
+  question?: string;
+  text?: string;
+  status: "pending" | "done" | "failed";
+  error?: string;
+  createdAt: string;
+}
+
 // ── Discovery (Owner Area, master account only) ─────────────────────────
 
 export type LatamBucket = "confirmed" | "likely" | "discarded";
 export type Triage = "new" | "promoted";
 export type LlmStatus = "not_needed" | "pending" | "done" | "review";
-export type JobWindow = "today" | "24h" | "48h" | "7d";
+export type JobWindow = "today" | "12h" | "24h" | "48h" | "7d" | "all";
 
 export interface DiscoveredJob {
   jobKey: string;
@@ -129,13 +153,18 @@ export interface DiscoveredJob {
 export interface JobsPage {
   window: JobWindow;
   since: string;
-  counts: { main: number; pending: number; review: number };
+  /** unseen: jobs collected that this person's next run will score. */
+  counts: { main: number; pending: number; review: number; unseen: number };
   jobs: DiscoveredJob[];
 }
 
 export interface DiscoveryRun {
   sk: string;
   trigger: "schedule" | "manual";
+  /** What this run's Claude calls cost, charged to this account. */
+  costUsd?: number;
+  /** This run reused a collection someone made minutes before. */
+  reusedCollectionAt?: string;
   startedAt: string;
   finishedAt?: string;
   sources: { source: string; fetched: number; errors: number; errorMessages?: string[]; durationMs: number }[];
@@ -150,7 +179,7 @@ export interface DiscoveryRun {
     discardedByLlm: number;
     belowMinimum?: number;
     pending: number;
-    llmStoppedBy?: "cap" | "quota";
+    llmStoppedBy?: "cap" | "quota" | "budget";
     llmErrors?: string[];
     alertSkipped?: string;
   };
@@ -177,11 +206,15 @@ export interface AtsCompany {
   lastLatamJobAt?: string;
 }
 
+export type Role = "tester" | "demo" | "dev" | "user";
+
 export interface Session {
   token: string;
   username: string;
-  role: "dev" | "user";
+  role: Role;
   isMaster?: boolean;
+  /** Read-only sample account: no AI, no writes. */
+  isDemo?: boolean;
 }
 
 const TOKEN_KEY = "jobscope.session";
@@ -226,7 +259,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export interface AccountSummary {
   username: string;
-  role: "dev" | "user";
+  role: Role;
+  demo: boolean;
+  /** null: no limit (the owner) or never spends (the demo). */
+  budgetUsd: number | null;
+  spentUsd: number;
   note?: string;
   createdAt: string;
   lastLoginAt?: string;
@@ -244,12 +281,19 @@ export const api = {
   createAccount: (data: {
     username: string;
     password: string;
-    role?: "dev" | "user";
+    role?: "tester" | "demo";
+    budgetUsd?: number;
     note?: string;
   }) =>
     request<AccountSummary>("/auth/accounts", {
       method: "POST",
       body: JSON.stringify(data),
+    }),
+
+  setAccountBudget: (username: string, budgetUsd: number) =>
+    request<{ username: string; budgetUsd: number }>(`/auth/accounts/${username}`, {
+      method: "PATCH",
+      body: JSON.stringify({ budgetUsd }),
     }),
 
   deleteAccount: (username: string) =>
@@ -295,6 +339,15 @@ export const api = {
 
   deleteDocs: (applicationId: string) =>
     request<void>(`/docs/${applicationId}`, { method: "DELETE" }),
+
+  extras: () => request<Extra[]>("/extras"),
+
+  aiStatus: () => request<AiStatus>("/ai/status"),
+
+  requestExtra: (data: { applicationId: string; kind: ExtraKind; market: Market; question?: string }) =>
+    request<Extra>("/extras", { method: "POST", body: JSON.stringify(data) }),
+
+  deleteExtra: (id: string) => request<void>(`/extras/${id}`, { method: "DELETE" }),
 
   deleteProfile: () => request<void>("/profile", { method: "DELETE" }),
 

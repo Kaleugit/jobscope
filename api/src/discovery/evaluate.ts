@@ -48,6 +48,9 @@ export function applyRuleOutcome(job: DiscoveredJob, outcome: RuleOutcome): Disc
   return next;
 }
 
+/** Someone promoted it (pinned), or the owner did before jobs were shared. */
+const kept = (job: DiscoveredJob) => job.pinned === true || job.triage === "promoted";
+
 /** ATS companies behind a job's sources ("greenhouse:coderoad" -> greenhouse, coderoad). */
 function atsCompaniesOf(job: DiscoveredJob): { ats: AtsKind; token: string }[] {
   return job.sources.flatMap((s) => {
@@ -72,7 +75,6 @@ export interface EvaluateStats {
 export async function evaluatePending(
   store: KeyValueStore,
   jobs: DiscoveredJob[],
-  ownerYears: number,
   now = new Date()
 ): Promise<EvaluateStats & { jobs: DiscoveredJob[] }> {
   const stats: EvaluateStats = { evaluated: 0, discarded: 0, toLlm: 0 };
@@ -84,10 +86,12 @@ export async function evaluatePending(
     const description =
       (await store.get<JobDescription>(DISC_JOBDESC_PK, job.jobKey))?.description ?? "";
     const firstJudgement = job.areaOk === undefined;
-    const next = applyRuleOutcome(job, evaluateRules(job, description, ownerYears));
-    // Discarded is gone: deleted now, only a Fingerprint stays. A promoted job
-    // is an application already and is never deleted, whatever its new text says.
-    if (next.discardReason && next.triage !== "promoted") await discardJob(store, next.jobKey, now);
+    // The shared pass: what is true for anyone. The Experience Barrier is
+    // personal and runs in each person's scoring (score.ts).
+    const next = applyRuleOutcome(job, evaluateRules(job, description, null));
+    // Discarded is gone: deleted now, only a Fingerprint stays. A job someone
+    // promoted is an application already and is never deleted.
+    if (next.discardReason && !kept(next)) await discardJob(store, next.jobKey, now);
     else await store.put(next);
     out.push(next);
 
@@ -132,7 +136,7 @@ export async function evaluatePending(
 export async function purgeBlocked(store: KeyValueStore, jobs: DiscoveredJob[], now = new Date()): Promise<number> {
   let purged = 0;
   for (const job of jobs) {
-    if (job.triage === "promoted" || !blockedCompany(job.company)) continue;
+    if (kept(job) || !blockedCompany(job.company)) continue;
     await discardJob(store, job.jobKey, now);
     purged++;
   }

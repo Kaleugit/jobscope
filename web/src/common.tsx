@@ -53,3 +53,42 @@ export function SkeletonList() {
     </ul>
   );
 }
+
+/**
+ * The short "what this page does" line at the top of a page. Collapsible, and
+ * the choice sticks per page: someone who closed it once is not shown it again.
+ */
+export function PageIntro({ page, children }: { page: string; children: string }) {
+  const storageKey = `jobscope.intro.${page}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) !== "closed";
+    } catch {
+      return true;
+    }
+  });
+
+  return (
+    <section className="block page-intro">
+      <details
+        className="skills-drawer"
+        open={open}
+        onToggle={(event) => {
+          const next = event.currentTarget.open;
+          setOpen(next);
+          try {
+            localStorage.setItem(storageKey, next ? "open" : "closed");
+          } catch {
+            // No storage: it simply opens again next visit.
+          }
+        }}
+      >
+        <summary>
+          <span className="drawer-marker" aria-hidden="true" />
+          {`//${page}`}
+        </summary>
+        <p className="about-copy page-intro-copy">{children}</p>
+      </details>
+    </section>
+  );
+}

@@ -1,0 +1,139 @@
+{
+ "listing": [
+  {
+   "id": 95790,
+   "title": "Senior Software Engineer, Full Stack (80% backend)",
+   "url": "/companies/postscript/jobs/ktOBqUe-senior-software-engineer-full-stack-80-backend",
+   "location": "PDE / Remote (US; CA)",
+   "type": "Full-time",
+   "role": "eng",
+   "roleSpecificType": "Full stack",
+   "salaryRange": "$175K - $220K",
+   "minExperience": "6+ years",
+   "visa": "US citizen/visa only",
+   "skills": [],
+   "companyName": "Postscript",
+   "companyOneLiner": "The AI Retention Platform for Brands & Retailers",
+   "createdAt": "6 months"
+  },
+  {
+   "id": 107899,
+   "title": "Software Engineer (Full-Stack) ",
+   "url": "/companies/autoace/jobs/56pn7Dj-software-engineer-full-stack",
+   "location": "Boston, MA, US / Remote (US)",
+   "type": "Full-time",
+   "role": "eng",
+   "roleSpecificType": "Full stack",
+   "salaryRange": "$100K - $125K",
+   "minExperience": "3+ years",
+   "visa": "US citizen/visa only",
+   "skills": [],
+   "companyName": "AutoAce",
+   "companyOneLiner": "AI-native operating system for car dealerships",
+   "createdAt": "3 months"
+  },
+  {
+   "id": 110498,
+   "title": "Forward Deployed Engineer + Product engineer",
+   "url": "/companies/stacksync/jobs/2I6rI5E-forward-deployed-engineer-product-engineer",
+   "location": "San Francisco, CA, US / Remote (US)",
+   "type": "Full-time",
+   "role": "eng",
+   "roleSpecificType": "Full stack",
+   "salaryRange": "$50K - $130K",
+   "minExperience": "3+ years",
+   "visa": "Will sponsor",
+   "skills": [
+    "AI Agents"
+   ],
+   "companyName": "Stacksync",
+   "companyOneLiner": "Real-time and two-way sync between CRMs and Databases",
+   "createdAt": "3 months"
+  },
+  {
+   "id": 86084,
+   "title": "Software Engineering Intern",
+   "url": "/companies/traceroot/jobs/RCbNRRq-software-engineering-intern",
+   "location": "San Francisco, CA, US / Remote",
+   "type": "Internship",
+   "role": "eng",
+   "roleSpecificType": "Full stack",
+   "salaryRange": "$4K - $8K / monthly",
+   "minExperience": null,
+   "visa": "Will sponsor",
+   "skills": [
+    "Node.js"
+   ],
+   "companyName": "traceroot",
+   "companyOneLiner": "The open-source platform that continuously improves your ai agents",
+   "createdAt": "about 1 year"
+  },
+  {
+   "id": 75960,
+   "title": "Full-Stack Software Developer 2",
+   "url": "/companies/finni-health/jobs/ph1Y4Dp-full-stack-software-developer-2",
+   "location": "San Francisco, CA, US / Toronto, ON, CA / Toronto, Ontario, CA / Remote (US; CA)",
+   "type": "Full-time",
+   "role": "eng",
+   "roleSpecificType": "Full stack",
+   "salaryRange": "$120K - $160K",
+   "minExperience": "1+ years",
+   "visa": "Will sponsor",
+   "skills": [
+    "Google Cloud"
+   ],
+   "companyName": "Finni Health",
+   "companyOneLiner": "Empowering Autism Care Providers to Go Independent",
+   "createdAt": "over 1 year"
+  },
+  {
+   "id": 113336,
+   "title": "Senior Software Engineer ",
+   "url": "/companies/agave/jobs/kWfKcBt-senior-software-engineer",
+   "location": "San Francisco, CA, US / Remote (US)",
+   "type": "Full-time",
+   "role": "eng",
+   "roleSpecificType": "Full stack",
+   "salaryRange": "$220 - $285",
+   "minExperience": "6+ years",
+   "visa": "Will sponsor",
+   "skills": [],
+   "companyName": "Agave",
+   "companyOneLiner": "Applied AI for Construction",
+   "createdAt": "2 months"
+  },
+  {
+   "id": 63849,
+   "title": "Software Engineer - Support (Latin America)",
+   "url": "/companies/dyte/jobs/eOdU16H-software-engineer-support-latin-america",
+   "location": "AR / MX / BR / CO / UY / BO / HN / CL / EC / VE / PE / NI / PY / CR / Remote (AR; MX; BR; CO; UY; BO; HN; CL; EC; VE; PE; NI; PY; CR)",
+   "type": "Full-time",
+   "role": "eng",
+   "roleSpecificType": "Full stack",
+   "salaryRange": "$30K - $50K",
+   "minExperience": "Any (new grads ok)",
+   "visa": "US citizen/visa only",
+   "skills": [],
+   "companyName": "Dyte",
+   "companyOneLiner": "Real-time audio & video SDKs, ready to launch 🚀",
+   "createdAt": "almost 3 years"
+  }
+ ],
+ "jobPage": {
+  "id": 95790,
+  "title": "Senior Software Engineer, Full Stack (80% backend)",
+  "url": "/companies/postscript/jobs/ktOBqUe-senior-software-engineer-full-stack-80-backend",
+  "location": "PDE / Remote (US; CA)",
+  "type": "Full-time",
+  "role": "eng",
+  "roleSpecificType": "Full stack",
+  "salaryRange": "$175K - $220K",
+  "minExperience": "6+ years",
+  "visa": "US citizen/visa only",
+  "skills": [],
+  "companyName": "Postscript",
+  "companyOneLiner": "The AI Retention Platform for Brands & Retailers",
+  "createdAt": "6 months",
+  "description": "Postscript is the AI-powered, all-in-one retention platform trusted by 20,000+ Shopify brands, including Brooklinen, Ruggable, True Classic, and Dr. Squatch.\n\nOur mission is to maximize the lifetime value of every shopper. We built the best-in-class SMS platform, expanded into email, and launched revenue-driving AI products you won’t find anywhere else. Now we’re building the most AI-forward team in ecommerce, and we’re just getting started.\n\nBacked by Greylock and Y Combinator. Fully remote since 2018.\n\nAs a **Senior Software Engineer** at Postscript, you'll be a high-ownership contributor to"
+ }
+}

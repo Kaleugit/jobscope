@@ -1,6 +1,6 @@
 import type { FormEvent, RefObject } from "react";
 import type { Application, ApplicationStatus } from "../api";
-import { Dots, SkeletonList, STATUSES, hostOf } from "../common";
+import { Dots, PageIntro, SkeletonList, STATUSES, hostOf } from "../common";
 
 interface ApplicationsProps {
   apps: Application[] | null;
@@ -10,6 +10,7 @@ interface ApplicationsProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onStatusChange: (id: string, status: ApplicationStatus) => void;
   onDelete: (id: string) => void;
+  onOpenCvMaker: (id: string) => void;
 }
 
 export function Applications({
@@ -20,9 +21,15 @@ export function Applications({
   onSubmit,
   onStatusChange,
   onDelete,
+  onOpenCvMaker,
 }: ApplicationsProps) {
   return (
     <>
+      <PageIntro page="applications">
+        paste a job link and company, role and skills are filled in. track each job by status and open it in
+        cv-maker to write for it.
+      </PageIntro>
+
       <section className="block">
         <h2 className="block-label">{"//new application"}</h2>
         <form onSubmit={onSubmit} className="form">
@@ -163,6 +170,16 @@ export function Applications({
                       </option>
                     ))}
                   </select>
+                  {app.analysisStatus === "done" && (
+                    <button
+                      type="button"
+                      className="ghost-btn"
+                      onClick={() => onOpenCvMaker(app.id)}
+                      title="resume, cover letter, linkedin messages, e-mail and form answers for this job"
+                    >
+                      [cv-maker]
+                    </button>
+                  )}
                   <button
                     className="ghost-btn"
                     onClick={() => onDelete(app.id)}

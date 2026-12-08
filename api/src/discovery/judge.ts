@@ -1,6 +1,6 @@
-// Layer 2: Gemini settles an ambiguous LATAM bucket and gives the Work Nature
-// score in the same answer, for several jobs per request: the free tier counts
-// requests per day, so a batch of 8 costs one. Everything the model returns is
+// Layer 2: Claude settles an ambiguous LATAM bucket and gives the Work Nature
+// score in the same answer, for several jobs per request: the instructions are
+// sent once per batch of 8 instead of once per job. Everything the model returns is
 // validated deterministically, per job, before it touches anything: closed
 // enums through Zod, and LATAM evidence must appear literally in the posting.
 
@@ -29,27 +29,30 @@ export const BatchSchema = z.object({
   results: z.array(z.object({ id: z.string() }).passthrough()),
 });
 
+// Property order is the order the model writes them: evidence before the
+// score, so the score is given after the quote is chosen.
 const ITEM_SCHEMA = {
   type: "object",
   properties: {
     id: { type: "string" },
     is_tech_role: { type: "boolean" },
     latam: { type: "string", enum: ["sim", "provavel", "nao"] },
-    evidence: { type: "string", nullable: true },
+    evidence: { type: ["string", "null"] },
     contract_type: { type: "string", enum: ["contractor", "eor", "full_time_local", "desconhecido"] },
-    timezone_requirement: { type: "string", nullable: true },
+    timezone_requirement: { type: ["string", "null"] },
     score: { type: "integer" },
     reason: { type: "string" },
   },
   required: ["id", "is_tech_role", "latam", "evidence", "contract_type", "timezone_requirement", "score", "reason"],
-  propertyOrdering: ["id", "is_tech_role", "latam", "evidence", "contract_type", "timezone_requirement", "score", "reason"],
+  additionalProperties: false,
 };
 
-/** Same contract in the JSON Schema subset Gemini's responseSchema accepts. */
+/** Same contract as a JSON Schema for structured outputs. Zod still validates each entry. */
 export const BATCH_RESPONSE_SCHEMA = {
   type: "object",
   properties: { results: { type: "array", items: ITEM_SCHEMA } },
   required: ["results"],
+  additionalProperties: false,
 };
 
 // ── Prompt ───────────────────────────────────────────────────────────────

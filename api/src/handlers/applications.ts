@@ -23,6 +23,7 @@ import {
   TABLE_NAME,
   userPk,
   type Application,
+  type ExtraItem,
   type Market,
   type MasterProfile,
   type Profile,
@@ -43,6 +44,27 @@ import {
   type Account,
 } from "../lib/auth";
 import { discoveryRoute, jobForPromotion, markPromoted } from "../discovery/routes";
+import { EXTRA_KINDS, extraSk, type ExtraKind } from "../lib/extras";
+import { KEY_EXPIRED_MESSAGE, keyExpired } from "../lib/ai-key";
+import {
+  allowance,
+  budgetMessage,
+  budgetOf,
+  DEFAULT_BUDGET_USD,
+  DEMO_MESSAGE,
+  isDemo,
+  spentUsd,
+} from "../lib/access";
+
+/** Routes that spend Claude tokens: refused up front once the key is past its end date. */
+const AI_ROUTES = new Set([
+  "POST /applications",
+  "POST /profile/analyze",
+  "POST /docs",
+  "POST /extras",
+  "POST /discovery/run",
+  "POST /discovery/jobs/{key}/promote",
+]);
 
 const sqs = new SQSClient({});
 const s3 = new S3Client({});
@@ -430,6 +452,75 @@ async function generateDocuments(pk: string, workspace: string, body: Record<str
   return json(202, item);
 }
 
+const MAX_QUESTION = 2_000;
+
+/** Queues one short text; the worker writes it, the page polls while it is pending. */
+async function requestExtra(pk: string, workspace: string, body: Record<string, unknown>) {
+  const applicationId = String(body.applicationId ?? "").trim();
+  const kind = String(body.kind ?? "") as ExtraKind;
+  const market = parseMarket(body.market) ?? "latam";
+  const question = typeof body.question === "string" ? body.question.trim() : "";
+  if (!applicationId) return json(400, { error: "applicationId is required" });
+  if (!(EXTRA_KINDS as readonly string[]).includes(kind)) {
+    return json(400, { error: `kind must be one of: ${EXTRA_KINDS.join(", ")}` });
+  }
+  if (kind === "answer" && !question) return json(400, { error: "write the question first" });
+  if (question.length > MAX_QUESTION) return json(400, { error: `a question is limited to ${MAX_QUESTION} characters` });
+
+  const [app, master, profile] = await Promise.all([
+    ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { pk, sk: `APP#${applicationId}` } })).then((r) => r.Item as Application | undefined),
+    getMasterProfile(pk, market),
+    getProfile(pk),
+  ]);
+  if (!app) return json(404, { error: "application not found" });
+  if (!master && profile?.analysisStatus !== "done") {
+    return json(409, { error: "upload your resume in //dashboard first" });
+  }
+
+  const now = new Date().toISOString();
+  const item: ExtraItem = {
+    pk,
+    sk: extraSk(applicationId, kind),
+    applicationId,
+    kind,
+    market,
+    question: question || undefined,
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+  };
+  await ddb.send(new PutCommand({ TableName: TABLE_NAME, Item: item }));
+  if (ANALYZE_QUEUE_URL) {
+    await sqs.send(
+      new SendMessageCommand({
+        QueueUrl: ANALYZE_QUEUE_URL,
+        MessageBody: JSON.stringify({ kind: "extra", workspace, sk: item.sk }),
+      })
+    );
+  }
+  return json(202, extraOut(item));
+}
+
+/** "EXTRA#<app>#answer#<ms>" travels as "<app>~answer~<ms>": a path segment cannot carry "#". */
+const extraOut = ({ pk: _pk, ...item }: ExtraItem) => ({ ...item, id: item.sk.slice("EXTRA#".length).replace(/#/g, "~") });
+
+async function listExtras(pk: string) {
+  const result = await ddb.send(
+    new QueryCommand({
+      TableName: TABLE_NAME,
+      KeyConditionExpression: "pk = :pk AND begins_with(sk, :sk)",
+      ExpressionAttributeValues: { ":pk": pk, ":sk": "EXTRA#" },
+    })
+  );
+  return json(200, ((result.Items ?? []) as ExtraItem[]).map(extraOut));
+}
+
+async function deleteExtra(pk: string, id: string) {
+  if (!/^[A-Za-z0-9-]+(~[a-z-]+)(~\d+)?$/.test(id)) return json(400, { error: "bad id" });
+  await ddb.send(new DeleteCommand({ TableName: TABLE_NAME, Key: { pk, sk: `EXTRA#${id.replace(/~/g, "#")}` } }));
+  return json(204, {});
+}
+
 async function listDocuments(pk: string) {
   const result = await ddb.send(
     new QueryCommand({
@@ -493,13 +584,18 @@ async function login(body: Record<string, unknown>) {
     username: account.username,
     role: account.role,
     isMaster: isMaster(account.username),
+    isDemo: isDemo(account),
   });
 }
 
 async function createAccount(body: Record<string, unknown>) {
   const username = normalizeUsername(body.username);
   const password = String(body.password ?? "");
-  const role = body.role === "dev" ? "dev" : "user";
+  const role = body.role === "demo" ? "demo" : "tester";
+  const budget = body.budgetUsd === undefined || body.budgetUsd === "" ? DEFAULT_BUDGET_USD : Number(body.budgetUsd);
+  if (!Number.isFinite(budget) || budget < 0 || budget > 1000) {
+    return json(400, { error: "budgetUsd must be a number from 0 to 1000" });
+  }
 
   if (!isValidUsername(username)) {
     return json(400, {
@@ -519,6 +615,7 @@ async function createAccount(body: Record<string, unknown>) {
     passwordHash: hashPassword(password),
     workspace: newWorkspaceId(),
     role,
+    budgetUsd: role === "demo" ? undefined : budget,
     note: typeof body.note === "string" ? body.note.trim() : undefined,
     createdAt: new Date().toISOString(),
   };
@@ -541,6 +638,7 @@ async function createAccount(body: Record<string, unknown>) {
   return json(201, {
     username: account.username,
     role: account.role,
+    budgetUsd: account.budgetUsd,
     note: account.note,
     createdAt: account.createdAt,
   });
@@ -552,11 +650,44 @@ async function listAccounts() {
       TableName: TABLE_NAME,
       FilterExpression: "sk = :sk",
       ExpressionAttributeValues: { ":sk": ACCOUNT_SK },
-      ProjectionExpression: "username, #role, note, createdAt, lastLoginAt",
+      ProjectionExpression: "username, #role, note, createdAt, lastLoginAt, workspace, budgetUsd",
       ExpressionAttributeNames: { "#role": "role" },
     })
   );
-  return json(200, result.Items ?? []);
+  const accounts = (result.Items ?? []) as Account[];
+  const spends = await Promise.all(accounts.map((a) => spentUsd(a.workspace)));
+  return json(
+    200,
+    accounts.map(({ workspace: _w, ...a }, i) => ({
+      ...a,
+      demo: isDemo(a),
+      // The owner has no limit; the demo never spends.
+      budgetUsd: isMaster(a.username) || isDemo(a) ? null : budgetOf(a),
+      spentUsd: spends[i],
+    }))
+  );
+}
+
+async function setAccountBudget(username: string, body: Record<string, unknown>) {
+  const budget = Number(body.budgetUsd);
+  if (!Number.isFinite(budget) || budget < 0 || budget > 1000) {
+    return json(400, { error: "budgetUsd must be a number from 0 to 1000" });
+  }
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { pk: accountPk(username), sk: ACCOUNT_SK },
+        UpdateExpression: "SET budgetUsd = :b",
+        ConditionExpression: "attribute_exists(pk)",
+        ExpressionAttributeValues: { ":b": budget },
+      })
+    );
+  } catch (error) {
+    if ((error as Error).name === "ConditionalCheckFailedException") return json(404, { error: "no such account" });
+    throw error;
+  }
+  return json(200, { username, budgetUsd: budget });
 }
 
 export async function handler(
@@ -590,19 +721,29 @@ export async function handler(
       }
     }
 
-    // The Owner Area: discovery is the master account's alone. Demo and guest
-    // accounts get the same 404 as any unknown route, so it does not show.
+    // The demo only looks: no writes, so no tokens and no visitor undoing the sample data.
+    if (isDemo(session) && !event.routeKey.startsWith("GET ")) {
+      return json(403, { error: DEMO_MESSAGE });
+    }
+
+    if (AI_ROUTES.has(event.routeKey)) {
+      if (await keyExpired()) return json(503, { error: KEY_EXPIRED_MESSAGE });
+      const allowed = await allowance(session);
+      if (allowed.exhausted) return json(403, { error: budgetMessage(allowed.budgetUsd ?? 0) });
+    }
+
+    // Every account has its own discovery: jobs are shared, evaluations and
+    // runs are per person, and a run is charged to whoever pressed it.
     if (event.routeKey.includes(" /discovery")) {
-      if (!isMaster(session.username)) {
-        return json(404, { error: `unknown route: ${event.routeKey}` });
-      }
       if (event.routeKey === "POST /discovery/run") {
         if (!DISCOVERY_FN_NAME) return json(503, { error: "discovery is not deployed" });
         await lambda.send(
           new InvokeCommand({
             FunctionName: DISCOVERY_FN_NAME,
             InvocationType: "Event",
-            Payload: Buffer.from(JSON.stringify({ trigger: "manual" })),
+            Payload: Buffer.from(
+              JSON.stringify({ trigger: "manual", workspace: session.workspace, username: session.username })
+            ),
           })
         );
         return json(202, { started: true });
@@ -610,7 +751,7 @@ export async function handler(
       if (event.routeKey === "POST /discovery/jobs/{key}/promote") {
         // A Discovered Job becomes an Application in "wishlist", through the
         // same creation path as a pasted URL, with the full description.
-        const found = await jobForPromotion(event.pathParameters?.key ?? "");
+        const found = await jobForPromotion(event.pathParameters?.key ?? "", pk);
         if (!found) return json(404, { error: "not found" });
         if (found.job.triage === "promoted" && found.job.applicationId) {
           return json(409, { error: "already promoted", applicationId: found.job.applicationId });
@@ -624,7 +765,7 @@ export async function handler(
         });
         if (typeof created === "object" && created.statusCode === 201) {
           const application = JSON.parse(String(created.body)) as Application;
-          await markPromoted(found.job.jobKey, application.id);
+          await markPromoted(found.job.jobKey, application.id, pk);
         }
         return created;
       }
@@ -633,20 +774,29 @@ export async function handler(
         event.pathParameters ?? {},
         event.queryStringParameters ?? {},
         body,
-        pk
+        pk,
+        isMaster(session.username)
       );
       return routed ? json(routed.status, routed.body) : json(404, { error: `unknown route: ${event.routeKey}` });
     }
 
     switch (event.routeKey) {
+      case "GET /ai/status": {
+        const demo = isDemo(session);
+        const [expired, allowed] = await Promise.all([keyExpired(), demo ? undefined : allowance(session)]);
+        return json(200, { expired, demo, budgetUsd: allowed?.budgetUsd ?? null, spentUsd: allowed?.spentUsd ?? 0 });
+      }
       case "GET /auth/me":
         return json(200, {
           username: session.username,
           role: session.role,
           isMaster: isMaster(session.username),
+          isDemo: isDemo(session),
         });
       case "GET /auth/accounts":
         return await listAccounts();
+      case "PATCH /auth/accounts/{username}":
+        return await setAccountBudget(normalizeUsername(event.pathParameters?.username), body);
       case "POST /auth/accounts":
         return await createAccount(body);
       case "DELETE /auth/accounts/{username}": {
@@ -719,6 +869,12 @@ export async function handler(
       }
       case "GET /docs":
         return await listDocuments(pk);
+      case "GET /extras":
+        return await listExtras(pk);
+      case "POST /extras":
+        return await requestExtra(pk, session.workspace, body);
+      case "DELETE /extras/{id}":
+        return await deleteExtra(pk, event.pathParameters?.id ?? "");
       case "POST /docs":
         return await generateDocuments(pk, session.workspace, body);
       case "DELETE /docs/{id}":

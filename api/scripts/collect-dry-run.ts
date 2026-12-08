@@ -11,6 +11,7 @@ import { remoteOk } from "../src/discovery/sources/remoteok";
 import { atsSource } from "../src/discovery/sources/ats";
 import { fourDayWeek } from "../src/discovery/sources/fourdayweek";
 import { rebase } from "../src/discovery/sources/rebase";
+import { ycombinator } from "../src/discovery/sources/ycombinator";
 import { DISC_JOB_PK, type DiscoveredJob, type Run } from "../src/discovery/model";
 import { memoryStore } from "../src/discovery/memory-store";
 
@@ -23,6 +24,7 @@ async function main() {
     remoteOk(),
     rebase(process.env.REBASE_API_TOKEN || undefined),
     fourDayWeek(),
+    ycombinator(),
     ...COMPANIES_SEED.map(atsSource),
   ];
   const started = Date.now();

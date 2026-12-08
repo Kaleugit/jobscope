@@ -8,6 +8,7 @@ import { parseRemoteOk } from "../src/discovery/sources/remoteok";
 import { parseRemotive } from "../src/discovery/sources/remotive";
 import { parseFourDayWeek } from "../src/discovery/sources/fourdayweek";
 import { parseRebase } from "../src/discovery/sources/rebase";
+import { expandCountryCodes, markdownToText, normalizeYc, readPageData, relativeAgeMs, selectPostings, type YcPosting } from "../src/discovery/sources/ycombinator";
 import { evaluateRules } from "../src/discovery/rules";
 
 // Fixtures are real responses captured on 2026-11-20, trimmed to a few items
@@ -153,5 +154,60 @@ describe("4dayweek", () => {
     const raw = json("4dayweek.json");
     raw.data[0] = { ...raw.data[0], salary_min: 8_000_000, salary_max: 12_000_000, salary_currency: "USD", salary_period: "year" };
     expect(parseFourDayWeek(raw)[0].salary).toBe("USD 80000–120000 /year");
+  });
+});
+
+describe("y combinator", () => {
+  // Listing entries and one job page captured on 2026-12-08, description cut short.
+  const { listing, jobPage } = json("ycombinator.json") as { listing: YcPosting[]; jobPage: YcPosting };
+  const NOW = new Date("2026-12-08T12:00:00.000Z");
+
+  it("reads the Inertia page object from the data-page attribute", () => {
+    const html = `<div id="app" data-page="{&quot;component&quot;:&quot;WaasJobListingsPage&quot;,&quot;props&quot;:{&quot;jobPostings&quot;:[{&quot;id&quot;:1}]}}"></div>`;
+    expect(readPageData(html)?.props?.jobPostings).toEqual([{ id: 1 }]);
+    expect(readPageData("<html></html>")).toBeUndefined();
+  });
+
+  it("drops jobs that need US work authorization, unless they name Brazil", () => {
+    const kept = selectPostings(listing);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(listing.length);
+    for (const p of kept) {
+      if (/US citizen/.test(p.visa ?? "")) expect(p.location).toContain("BR");
+    }
+  });
+
+  it("normalizes the job page", () => {
+    const jobs = [normalizeYc(jobPage, NOW), ...selectPostings(listing).map((p) => normalizeYc({ ...p, description: "Build things." }, NOW))];
+    expectWellFormed(jobs);
+    expect(jobs[0].url).toMatch(/^https:\/\/www\.ycombinator\.com\/companies\//);
+  });
+
+  it("reads a LATAM location list as Brazil", () => {
+    const latam = listing.find((p) => p.location?.includes("BR"));
+    const job = normalizeYc(latam!, NOW);
+    expect(job.hints).toContain("country:brazil");
+    expect(evaluateRules(job, job.description, 3).latam.bucket).not.toBe("discarded");
+  });
+
+  it("spells out country codes so the rules can read them", () => {
+    const job = normalizeYc({ ...jobPage, location: "IN / Remote (IN)" }, NOW);
+    expect(job.locationRaw).toBe("India / Remote (India)");
+    expect(expandCountryCodes("San Francisco, CA, US / Remote (US; CA)")).toBe(
+      "San Francisco, CA, United States / Remote (United States; Canada)"
+    );
+    expect(evaluateRules(job, "", 3).latam.bucket).toBe("discarded");
+  });
+
+  it("turns relative ages into dates", () => {
+    expect(relativeAgeMs("22 days")).toBe(22 * 86_400_000);
+    expect(relativeAgeMs("about 1 month")).toBe(30 * 86_400_000);
+    expect(relativeAgeMs("over 1 year")).toBe(365 * 86_400_000);
+    expect(relativeAgeMs("an hour")).toBe(3_600_000);
+    expect(normalizeYc({ ...jobPage, createdAt: "3 days" }, NOW).publishedAt).toBe("2026-12-05T12:00:00.000Z");
+  });
+
+  it("flattens markdown to text", () => {
+    expect(markdownToText("## Role\n\n**Own** the [API](https://x.y).\n- one\n* two")).toBe("Role\n\nOwn the API.\n• one\n• two");
   });
 });

@@ -290,12 +290,12 @@ describe("evaluatePending", () => {
       llmStatus: "pending", triage: "new", triageHistory: [],
     } as unknown as DiscoveredJob;
 
-    const first = await evaluatePending(store, [base], 3);
+    const first = await evaluatePending(store, [base]);
     expect(first.toLlm).toBe(1);
     expect(items.get("DISC#COMPANY|greenhouse#coderoad")?.latamJobsSeen).toBe(1);
 
     // Re-judging a changed description does not count the job twice.
-    await evaluatePending(store, [{ ...first.jobs[0], needsEvaluation: true }], 3);
+    await evaluatePending(store, [{ ...first.jobs[0], needsEvaluation: true }]);
     expect(items.get("DISC#COMPANY|greenhouse#coderoad")?.totalJobsSeen).toBe(1);
   });
 
@@ -306,17 +306,23 @@ describe("evaluatePending", () => {
     expect(next.llmStatus).toBe("not_needed");
   });
 
+  it("leaves the Experience Barrier out of the shared pass: it is personal", () => {
+    const outcome = evaluateRules(job({ title: "Senior Engineer" }), "", null);
+    expect(outcome.barrier.blocked).toBe(false);
+    expect(outcome.discardReason).toBeUndefined();
+  });
+
   it("deletes a discarded job at once and leaves only its fingerprint", async () => {
     const { store, get } = memoryStore();
     const job = {
       pk: "DISC#JOB", sk: "k9", jobKey: "k9", gsi1pk: "DISC#JOBS", gsi1sk: "x", company: "Acme",
-      title: "Senior Engineer", locationRaw: "", tags: [], publishedAt: "2026-11-20T00:00:00.000Z",
+      title: "Sales Manager", locationRaw: "", tags: [], publishedAt: "2026-11-20T00:00:00.000Z",
       firstSeenAt: "", lastSeenAt: "", sources: [], hints: [], descriptionSource: "", descriptionHash: "",
       needsEvaluation: true, llmStatus: "pending", triage: "new", triageHistory: [],
     } as unknown as DiscoveredJob;
     await store.put(job);
     await store.put({ pk: "DISC#JOBDESC", sk: "k9", description: "x" });
-    const result = await evaluatePending(store, [job], 3);
+    const result = await evaluatePending(store, [job]);
     expect(result.discarded).toBe(1);
     expect(get("DISC#JOB", "k9")).toBeUndefined();
     expect(get("DISC#JOBDESC", "k9")).toBeUndefined();

@@ -52,11 +52,11 @@ npx cdk bootstrap
 
 Isso cria o bucket/roles que o CDK usa para fazer deploys. Depois disso, `npm run deploy` na raiz sobe o projeto inteiro.
 
-## 5. Chave da API Gemini (grátis, para a parte de IA)
+## 5. Chave da API do Claude (para a parte de IA, paga por uso)
 
-1. Acesse [aistudio.google.com/apikey](https://aistudio.google.com/apikey) com sua conta Google.
-2. Crie uma API key (free tier — sem cartão).
-3. Antes do deploy: `export GEMINI_API_KEY=sua-chave` (Git Bash).
+1. Acesse [console.anthropic.com](https://console.anthropic.com) e crie uma API key.
+2. Antes do deploy: `export ANTHROPIC_API_KEY=sua-chave` (Git Bash). No CI ela vem do secret `ANTHROPIC_API_KEY`.
+3. Não há data de validade para configurar. Na primeira vez que o Claude recusar a chave (vencida ou revogada), o app grava isso e passa a mostrar em todas as páginas que a chave venceu e que é preciso falar com o desenvolvedor, e recusa as ações de IA. Ao publicar uma chave nova, a mensagem some sozinha.
 
 ## O que NUNCA fazer (para manter custo zero)
 
