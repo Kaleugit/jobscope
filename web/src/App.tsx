@@ -22,7 +22,7 @@ import {
   type Profile,
   type SkillsSummary,
 } from "./api";
-import { confirmCost, setCostContext } from "./cost";
+import { allowAi, setCostContext } from "./cost";
 import { Header } from "./Header";
 import { DEV_ROUTE, DISCOVERY_ROUTE, useRoute } from "./useRoute";
 import { Home } from "./pages/Home";
@@ -48,7 +48,7 @@ export default function App() {
   const route = useRoute();
   const [session, setSession] = useState(() => loadSession());
   const [showTour, setShowTour] = useState(
-    () => !!session && shouldOnboard(session.username)
+    () => !!session && shouldOnboard(session.username, session.isDemo === true)
   );
 
   const [apps, setApps] = useState<Application[] | null>(null);
@@ -162,7 +162,7 @@ export default function App() {
 
   /** Resolves true once the text is queued, so a question box can clear itself. */
   async function onRequestExtra(applicationId: string, kind: ExtraKind, question?: string) {
-    if (!confirmCost("write-text")) return false;
+    if (!allowAi()) return false;
     setError("");
     try {
       await api.requestExtra({ applicationId, kind, market, question });
@@ -193,7 +193,7 @@ export default function App() {
   }
 
   async function onGenerateDocs(applicationId: string) {
-    if (!confirmCost("generate-docs")) return;
+    if (!allowAi()) return;
     setGenerating(applicationId);
     setError("");
     try {
@@ -215,7 +215,7 @@ export default function App() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!confirmCost("resume-upload")) return;
+    if (!allowAi()) return;
 
     setUploading(true);
     setError("");
@@ -242,7 +242,7 @@ export default function App() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    if (!confirmCost("add-application")) return;
+    if (!allowAi()) return;
     setSaving(true);
     setTrackedId(null);
     try {
@@ -272,7 +272,7 @@ export default function App() {
   }
 
   async function onRetry(id: string) {
-    if (!confirmCost("add-application")) return;
+    if (!allowAi()) return;
     setError("");
     try {
       await api.reanalyze(id);
@@ -294,7 +294,7 @@ export default function App() {
         <Login
           onSignedIn={(next) => {
             setSession(next);
-            setShowTour(shouldOnboard(next.username));
+            setShowTour(shouldOnboard(next.username, next.isDemo === true));
           }}
         />
         <Footer />
@@ -314,6 +314,7 @@ export default function App() {
       {showTour && (
         <Onboarding
           username={session.username}
+          demo={session.isDemo === true}
           onClose={() => setShowTour(false)}
         />
       )}

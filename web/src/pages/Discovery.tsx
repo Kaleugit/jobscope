@@ -8,7 +8,7 @@ import {
   type JobsPage,
 } from "../api";
 import { Dots, PageIntro, SkeletonList } from "../common";
-import { confirmCost } from "../cost";
+import { allowAi } from "../cost";
 
 // The Owner Area: remote international jobs open to Brazil, filtered by rules
 // and scored by Work Nature. Collected only when the owner presses "run": jobs
@@ -94,7 +94,7 @@ export function Discovery({ isOwner, onPromoted }: { isOwner: boolean; onPromote
   }, [running, pressedAt, load]);
 
   async function runNow() {
-    if (!confirmCost("discovery-run")) return;
+    if (!allowAi()) return;
     setError("");
     try {
       await api.discovery.run();
@@ -119,7 +119,7 @@ export function Discovery({ isOwner, onPromoted }: { isOwner: boolean; onPromote
   }
 
   const promote = (job: DiscoveredJob) => {
-    if (!confirmCost("promote-job")) return;
+    if (!allowAi()) return;
     void act(job.jobKey, async () => {
       await api.discovery.promote(job.jobKey);
       onPromoted();

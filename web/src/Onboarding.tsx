@@ -4,23 +4,36 @@ import { useEffect, useState } from "react";
 // visitor behind it is a first-time user. Everyone else sees it once.
 const ALWAYS_ONBOARD = "user1";
 const seenKey = (username: string) => `jobscope.onboarded.${username}`;
+const agreedKey = (username: string) => `jobscope.ai-agreed.${username}`;
 
-export function shouldOnboard(username: string): boolean {
-  if (username === ALWAYS_ONBOARD) return true;
+function stored(key: string): boolean {
   try {
-    return localStorage.getItem(seenKey(username)) === null;
+    return localStorage.getItem(key) !== null;
   } catch {
     return false;
   }
 }
 
-export function markOnboarded(username: string) {
-  if (username === ALWAYS_ONBOARD) return;
+function store(key: string) {
   try {
-    localStorage.setItem(seenKey(username), new Date().toISOString());
+    localStorage.setItem(key, new Date().toISOString());
   } catch {
     // Private mode without storage: the tour simply shows again.
   }
+}
+
+/** The demo is read-only and never spends: it has nothing to agree to. */
+const needsAgreement = (username: string, demo: boolean) => !demo && !stored(agreedKey(username));
+
+/** First visit, or an account that has not agreed to the AI cost yet (older accounts included). */
+export function shouldOnboard(username: string, demo = false): boolean {
+  if (username === ALWAYS_ONBOARD) return true;
+  return !stored(seenKey(username)) || needsAgreement(username, demo);
+}
+
+function markOnboarded(username: string) {
+  if (username === ALWAYS_ONBOARD) return;
+  store(seenKey(username));
 }
 
 interface Step {
@@ -53,26 +66,50 @@ const STEPS: Step[] = [
   },
 ];
 
+/** The one step that cannot be skipped: the AI costs money and each account has a cap. */
+const COST_STEP: Step = {
+  label: "//ai cost",
+  title: "the ai costs money",
+  body: "reading a posting, scoring discovery jobs, reading your resume and writing resumes, letters and texts call a paid ai. each account has a spending limit; when it runs out, those buttons stop until the developer raises it. nothing is charged unless you press a button.",
+};
+
 export function Onboarding({
   username,
+  demo,
   onClose,
 }: {
   username: string;
+  demo: boolean;
   onClose: () => void;
 }) {
-  const steps = STEPS;
+  const mustAgree = needsAgreement(username, demo);
+  // Someone who saw the tour before this step existed is shown only the step.
+  const steps = demo ? STEPS : mustAgree && stored(seenKey(username)) ? [COST_STEP] : [...STEPS, COST_STEP];
   const [step, setStep] = useState(0);
   const current = steps[step];
   const last = step === steps.length - 1;
+  const onCost = current === COST_STEP;
+  const locked = onCost && mustAgree;
 
   function close() {
     markOnboarded(username);
     onClose();
   }
 
+  function agree() {
+    store(agreedKey(username));
+    close();
+  }
+
+  // Skipping jumps to the cost step while it is still owed.
+  function skip() {
+    if (mustAgree) setStep(steps.indexOf(COST_STEP));
+    else close();
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape" && !locked) skip();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -92,19 +129,23 @@ export function Onboarding({
         <p className="tour-body">{current.body}</p>
 
         <div className="tour-actions">
-          <button type="button" className="ghost-btn" onClick={close}>
-            [skip]
-          </button>
-          <button
-            type="button"
-            className="boxed-btn"
-            onClick={() => (last ? close() : setStep(step + 1))}
-          >
-            {last ? "start" : "next"}
-          </button>
+          {!locked && (
+            <button type="button" className="ghost-btn" onClick={skip}>
+              [skip]
+            </button>
+          )}
+          {locked ? (
+            <button type="button" className="boxed-btn" onClick={agree}>
+              i understand and agree
+            </button>
+          ) : (
+            <button type="button" className="boxed-btn" onClick={() => (last ? close() : setStep(step + 1))}>
+              {last ? "start" : "next"}
+            </button>
+          )}
         </div>
 
-        <p className="tour-hint">press ? in the header to see this again</p>
+        {!locked && <p className="tour-hint">open your name in the header, then [?], to see this again</p>}
       </div>
     </div>
   );

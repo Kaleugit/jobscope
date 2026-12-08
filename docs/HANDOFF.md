@@ -15,6 +15,7 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
   - A Spaceship não tem ALIAS para o domínio raiz, então `www` é o endereço principal (CNAME para o CloudFront). `jobscope.space` vai para o www pelo "URL redirect" da Spaceship (301, sem subdomínios).
   - O certificado (ACM, us-east-1) foi pedido à mão e validado pelos dois CNAME `_…` na Spaceship. **Não apague esses CNAME**: a renovação automática depende deles.
   - Uma CloudFront Function redireciona qualquer outro host, inclusive o antigo `d1kvuqf3mt7qda.cloudfront.net`, para o www.
+- **Custo da IA no onboarding, não a cada clique.** A confirmação por botão saiu. O onboarding ganhou um passo final que não dá para pular: a IA custa dinheiro e cada conta tem um teto (sem dizer o valor), e a pessoa clica em "i understand and agree". O aceite fica no navegador (`jobscope.ai-agreed.<usuário>`), e quem já tinha visto o tour vê só esse passo. A demo não tem esse passo. `web/src/cost.ts` só barra a demo.
 - **Interface.**
   - O nome no cabeçalho abre um menu com `[?] how to use`, `[accounts]` (só o dono) e `[sign out]`. O link do github foi para o rodapé.
   - O dashboard ganhou a descrição recolhível, e o About You é recolhível e tem `[delete]`.
@@ -67,7 +68,7 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
 - Textos curtos (`api/src/lib/extras.ts`, assíncronos pela fila SQS): LinkedIn curto e médio, e-mail, e respostas a perguntas do formulário. Ficam em `EXTRA#<appId>#...`.
 - A cover letter pode ser copiada ou baixada em `.txt`.
 
-**Confirmação de custo.** Todo botão que gasta token pede confirmação (`web/src/cost.ts`) e mostra quanto resta do teto.
+**Confirmação de custo.** (Substituída na tarde de 2026-12-08: veja acima.)
 
 **Interface.**
 - O onboarding tem 4 cards: dashboard, applications, cv-maker, discovery.
@@ -96,7 +97,7 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
    - a conta demo bloqueada;
    - o teto acabando.
 2. **Rodar o `seed-demo.ts`** para a demo ganhar as vagas da Discovery e o About You. O código já está pronto.
-3. **Preencher as estimativas de custo** em `web/src/cost.ts` depois de medir.
+3. **Medir o custo** de cada ação pelos `llm_usage` no CloudWatch. Não há mais estimativa na tela.
 4. **Abrir a descoberta para outras áreas** (o exemplo foi um advogado) exige um filtro de área pessoal e fontes novas. Ficou para depois.
 5. **PDF com download direto**, em vez do diálogo de impressão, exigiria um Chromium no Lambda. Não foi feito de propósito.
 

@@ -72,7 +72,7 @@ graph LR
 - **`#/home`**: dashboard. Your resume, "about you", the most requested skills and the skill gap.
 - **`#/discovery`**: press run, then filter the scored jobs by age, LATAM verdict, market, source and status. Send one to the wishlist or discard it.
 - **`#/applications`**: add a posting by URL, track status (wishlist, applied, interview, offer, rejected), and open any of them in cv-maker.
-- **`#/cv-maker`**: per posting, a resume and cover letter (PDF or editable DOCX, letter as text), two LinkedIn messages, an application e-mail and answers to form questions. Nothing is generated until a button is pressed, and every button that spends tokens asks first.
+- **`#/cv-maker`**: per posting, a resume and cover letter (PDF or editable DOCX, letter as text), two LinkedIn messages, an application e-mail and answers to form questions. Nothing is generated until a button is pressed. The AI cost and the account's cap are explained once, in an onboarding step every account has to agree to.
 
 ## Project layout
 
