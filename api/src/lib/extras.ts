@@ -6,6 +6,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { createWithServerTools, fileBlock, textOf, WEB_FETCH_TOOL } from "./claude";
 import { INVARIANTS, VOICE, profileSource } from "./cv-rules";
+import { HUMAN_VOICE_RULE, humanVoiceProblems, stripDashes } from "./human-voice";
 
 export const EXTRA_KINDS = ["linkedin-short", "linkedin-medium", "email", "answer"] as const;
 export type ExtraKind = (typeof EXTRA_KINDS)[number];
@@ -38,7 +39,7 @@ Keep it brief: no long paragraphs, no detail the role does not ask for.`,
   answer: `TASK: answer the application form question below, in first person, as the candidate. Answer only from the source. When the source does not have what the question needs, write the part you can and add, at the end, a note in square brackets for the candidate saying what is missing, instead of inventing it. Match the length to the question: a yes/no or a number gets one line, an open question 60 to 150 words. Answer in the language of the question.`,
 };
 
-const RULES = `OUTPUT RULES. Return ONLY the text, ready to paste: no markdown, no headings, no quotes around it, no commentary before or after. Plain text with line breaks. Never an em dash. No emoji. Write in the language of the posting unless the task says otherwise.`;
+const RULES = `OUTPUT RULES. Return ONLY the text, ready to paste: no markdown, no headings, no quotes around it, no commentary before or after. Plain text with line breaks. No emoji. Write in the language of the posting unless the task says otherwise.`;
 
 export interface ExtraInput {
   kind: ExtraKind;
@@ -63,6 +64,7 @@ export function buildExtraPrompt(input: ExtraInput): string {
     VOICE,
     SPECS[input.kind],
     RULES,
+    HUMAN_VOICE_RULE,
     `TARGET: ${input.role} at ${input.company}.`,
     input.jobText
       ? `POSTING TEXT:\n${input.jobText.slice(0, 15_000)}`
@@ -83,9 +85,11 @@ export function cleanExtra(text: string): string {
   return text
     .trim()
     .replace(/^```[a-z]*\n?|```$/g, "")
-    .replace(/\s*—\s*/g, ", ")
     .trim();
 }
+
+/** The voice rule is checked, not trusted: the final text never carries a dash. */
+const finalText = (text: string) => stripDashes(cleanExtra(text)).trim();
 
 /** The LinkedIn connection note must stay under this, counted. */
 export const LINKEDIN_SHORT_LIMIT = 200;
@@ -104,19 +108,30 @@ export async function generateExtra(input: ExtraInput): Promise<string> {
       messages,
     });
   const first: Anthropic.MessageParam[] = [{ role: "user", content }];
-  let text = cleanExtra(textOf(await ask(first)));
-  // A character limit is checked, not trusted: one more try with the count.
-  if (input.kind === "linkedin-short" && text.length > LINKEDIN_SHORT_LIMIT) {
+  const draft = cleanExtra(textOf(await ask(first)));
+  // Dashes, AI phrases and the note's length are checked in code. Any problem
+  // gets one rewrite with the exact list; a dash left after it is removed.
+  const problems = humanVoiceProblems(draft);
+  if (input.kind === "linkedin-short" && draft.length > LINKEDIN_SHORT_LIMIT) {
+    problems.push(`it has ${draft.length} characters; the limit is 190.`);
+  }
+  let text = draft;
+  if (problems.length > 0) {
+    console.log(JSON.stringify({ msg: "extra_rewrite", kind: input.kind, problems }));
     text = cleanExtra(
       textOf(
         await ask([
           ...first,
-          { role: "assistant", content: text },
-          { role: "user", content: `That note has ${text.length} characters. Rewrite it in at most 190. Return only the note.` },
+          { role: "assistant", content: draft },
+          {
+            role: "user",
+            content: `Rewrite it. Problems found:\n- ${problems.join("\n- ")}\nReturn only the corrected text.`,
+          },
         ])
       )
     );
   }
+  text = finalText(text);
   if (!text) throw new Error("the model returned an empty text");
   return text;
 }

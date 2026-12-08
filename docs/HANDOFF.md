@@ -21,6 +21,7 @@ Leia junto com `CONTEXT.md` (glossário), `docs/adr/` (decisões) e `docs/HANDOF
 - **Mensagens ao recrutador** seguem o método de https://preply.com/en/blog/message-recruiter-linkedin/ (`SPECS` em `extras.ts`). A nota curta vai com o pedido de conexão: saudação, um gancho tirado da vaga, o cargo e um motivo. A média vai depois do aceite: sem "thanks for connecting", as prioridades do recrutador, o currículo em PDF e um pedido claro. A IA nunca inventa conexão em comum, grupo, evento ou artigo. A tela lembra o follow-up depois de 3 dias úteis.
 - **Finlândia só para o dono.** O mercado `fin` some da tela dos testadores, e o servidor o recusa para eles (`marketFor` em `applications.ts`).
 - **Login:** frase "discover, apply and track remote tech jobs."
+- **Voz humana nos textos enviados** (`api/src/lib/human-voice.ts`). O código confere cada mensagem, e-mail e resposta: travessão (—), meia-risca ou hífen entre espaços, e frases típicas de IA (lista em inglês e português). Se achar algo, pede uma reescrita com a lista exata (log `extra_rewrite`); travessão que sobrar vira vírgula, então nunca chega ao texto final. A cover letter também é barrada por meia-risca ou hífen entre espaços.
 - **Interface.**
   - O nome no cabeçalho abre um menu com `[?] how to use`, `[accounts]` (só o dono) e `[sign out]`. O link do github foi para o rodapé.
   - O dashboard ganhou a descrição recolhível, e o About You é recolhível e tem `[delete]`.

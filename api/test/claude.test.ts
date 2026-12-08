@@ -49,8 +49,8 @@ describe("extras", () => {
     expect(extraSk("a1", "answer", 42)).toBe("EXTRA#a1#answer#42");
   });
 
-  it("turns an em dash into a comma and drops code fences", () => {
-    expect(cleanExtra("```\nHi — I build things.\n```")).toBe("Hi, I build things.");
+  it("drops code fences and keeps dashes for the voice check to find", () => {
+    expect(cleanExtra("```\nHi — I build things.\n```")).toBe("Hi — I build things.");
   });
 
   it("puts the question only in answers and prefers the posting text over the url", () => {

@@ -14,6 +14,7 @@ import {
   type AboutYou,
 } from "../lib/db";
 import { getAbout } from "../lib/about";
+import { humanVoiceProblems } from "../lib/human-voice";
 import {
   extractJobInfo,
   extractResumeProfile,
@@ -289,7 +290,7 @@ async function buildDocuments(message: DocsMessage) {
     if (
       findEmDashInProse(candidate.resumeBodyHtml) ||
       findEmDashInProse(candidate.coverLetterBodyHtml) ||
-      candidate.coverLetterText.includes("—")
+      humanVoiceProblems(candidate.coverLetterText).some((p) => p.includes("dash"))
     ) {
       problems.push(
         "REJECTED: an em dash appeared in prose. Rewrite without it, using a comma, a colon or a full stop."
