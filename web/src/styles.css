@@ -69,6 +69,13 @@ a:hover {
   letter-spacing: 0.02em;
 }
 
+.login-tagline {
+  margin: 10px 0 0;
+  color: var(--text);
+  font-size: 14px;
+  text-align: center;
+}
+
 .login-form {
   width: 100%;
   max-width: 320px;

@@ -14,8 +14,26 @@ export const extraSk = (applicationId: string, kind: ExtraKind, at = Date.now())
   kind === "answer" ? `EXTRA#${applicationId}#answer#${at}` : `EXTRA#${applicationId}#${kind}`;
 
 const SPECS: Record<ExtraKind, string> = {
-  "linkedin-short": `TASK: a LinkedIn connection request note to the recruiter or hiring manager of this job. At most 190 characters, counted: the note must stay under 200. Say which role he is applying to and one concrete reason he fits, taken from the source. No "I hope this finds you well", no flattery.`,
-  "linkedin-medium": `TASK: a LinkedIn direct message (or InMail) to the recruiter or hiring manager of this job. Between 500 and 900 characters, in two or three short paragraphs: who he is and the role, the one or two experiences from the source closest to what the job needs, and a plain closing that asks for a conversation.`,
+  // The two LinkedIn texts follow the recruiter-outreach method in
+  // https://preply.com/en/blog/message-recruiter-linkedin/: a personal note
+  // with the connection request, then a tailored message once it is accepted.
+  "linkedin-short": `TASK: the note sent WITH a LinkedIn connection request to the recruiter or hiring manager of this job. It is a first impression, not the pitch.
+
+Structure, in this order:
+1. A short professional greeting. Use the person's first name only if the posting names the recruiter or hiring manager; otherwise just "Hi,". Never invent a name.
+2. A personal hook that shows this is not a mass message: something specific about this company or this role taken from the posting (the product, the problem the team is solving, a detail of the role). Never invent a mutual connection, a shared group, an event or an article: only what the posting or the source actually says.
+3. The role he is applying to and one concrete reason he fits, taken from the source.
+
+Limits: at most 190 characters, counted (the note must stay under 200). No "I hope this finds you well", no "thank you for connecting", no flattery, no request for a job.`,
+  "linkedin-medium": `TASK: the message sent AFTER the recruiter or hiring manager of this job accepts the connection. Between 500 and 900 characters, in two or three short paragraphs.
+
+Method:
+1. Do not open with a generic "thank you for connecting". Open with the role and why this company: one specific detail from the posting.
+2. Think about what this recruiter needs to fill this role (read the requirements in the posting) and show how he matches it: the one or two experiences from the source closest to what the job needs, with a concrete result when the source has one. Name things; do not list adjectives.
+3. Say that his resume is attached as a PDF, and summarize in one sentence the part of it most relevant to this opening.
+4. Close with one clear call to action: a short call or conversation about the role. Offer to send any further information. No pressure, no "I look forward to hearing from you" filler.
+
+Keep it brief: no long paragraphs, no detail the role does not ask for.`,
   email: `TASK: an application e-mail for this job. First line "Subject: ..." with the role and his name, then a blank line, then the body: 120 to 180 words, a greeting, why this role, the closest experience from the source, what is attached (resume and cover letter), and a sign-off with his name and the contact data the source gives.`,
   answer: `TASK: answer the application form question below, in first person, as the candidate. Answer only from the source. When the source does not have what the question needs, write the part you can and add, at the end, a note in square brackets for the candidate saying what is missing, instead of inventing it. Match the length to the question: a yes/no or a number gets one line, an open question 60 to 150 words. Answer in the language of the question.`,
 };

@@ -60,6 +60,8 @@ export default function App() {
   const [trackedId, setTrackedId] = useState<string | null>(null);
   const [about, setAbout] = useState<AboutYou | null>(null);
   const [market, setMarket] = useState<Market>("latam");
+  // Finland is the owner's market only; everyone else writes for LATAM / remote.
+  const marketToUse: Market = session?.isMaster === true ? market : "latam";
   const [docs, setDocs] = useState<GeneratedDocs[]>([]);
   const [extras, setExtras] = useState<Extra[]>([]);
   const [cvFocus, setCvFocus] = useState<string | null>(null);
@@ -165,7 +167,7 @@ export default function App() {
     if (!allowAi()) return false;
     setError("");
     try {
-      await api.requestExtra({ applicationId, kind, market, question });
+      await api.requestExtra({ applicationId, kind, market: marketToUse, question });
       await refresh();
       return true;
     } catch (e) {
@@ -197,7 +199,7 @@ export default function App() {
     setGenerating(applicationId);
     setError("");
     try {
-      await api.generateDocs(applicationId, market, withLetter);
+      await api.generateDocs(applicationId, marketToUse, withLetter);
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -379,7 +381,8 @@ export default function App() {
           <CvMaker
             apps={apps}
             hasProfile={profile?.analysisStatus === "done" || Boolean(about)}
-            market={market}
+            market={session.isMaster === true ? market : "latam"}
+            canPickMarket={session.isMaster === true}
             docs={docs}
             extras={extras}
             focusId={cvFocus}

@@ -37,6 +37,7 @@ export function Login({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
         height={92}
       />
       <h1>{"<Jobscope>"}</h1>
+      <p className="login-tagline">discover, apply and track remote tech jobs.</p>
       <p className="hero-sub">{"//sign in"}</p>
 
       <form onSubmit={onSubmit} className="form login-form">

@@ -384,11 +384,11 @@ async function hasProfile(pk: string, profile: Profile | undefined): Promise<boo
 
 const NO_PROFILE = "upload your resume or write about you in //dashboard first";
 
-async function generateDocuments(pk: string, workspace: string, body: Record<string, unknown>) {
+async function generateDocuments(pk: string, workspace: string, body: Record<string, unknown>, owner: boolean) {
   const applicationId = String(body.applicationId ?? "").trim();
-  const market = parseMarket(body.market);
+  const market = marketFor(body.market, owner);
   if (!applicationId) return json(400, { error: "applicationId is required" });
-  if (!market) return json(400, { error: `market must be one of: ${MARKETS.join(", ")}` });
+  if (!market) return json(400, { error: owner ? `market must be one of: ${MARKETS.join(", ")}` : "market must be latam" });
 
   const [appResult, profile] = await Promise.all([
     ddb.send(
@@ -446,10 +446,16 @@ async function generateDocuments(pk: string, workspace: string, body: Record<str
 const MAX_QUESTION = 2_000;
 
 /** Queues one short text; the worker writes it, the page polls while it is pending. */
-async function requestExtra(pk: string, workspace: string, body: Record<string, unknown>) {
+/** The Finnish market is the owner's own: testers write for LATAM / remote only. */
+const marketFor = (value: unknown, owner: boolean): Market | undefined => {
+  const market = parseMarket(value);
+  return market === "fin" && !owner ? undefined : market;
+};
+
+async function requestExtra(pk: string, workspace: string, body: Record<string, unknown>, owner: boolean) {
   const applicationId = String(body.applicationId ?? "").trim();
   const kind = String(body.kind ?? "") as ExtraKind;
-  const market = parseMarket(body.market) ?? "latam";
+  const market = marketFor(body.market, owner) ?? "latam";
   const question = typeof body.question === "string" ? body.question.trim() : "";
   if (!applicationId) return json(400, { error: "applicationId is required" });
   if (!(EXTRA_KINDS as readonly string[]).includes(kind)) {
@@ -861,11 +867,11 @@ export async function handler(
       case "GET /extras":
         return await listExtras(pk);
       case "POST /extras":
-        return await requestExtra(pk, session.workspace, body);
+        return await requestExtra(pk, session.workspace, body, isMaster(session.username));
       case "DELETE /extras/{id}":
         return await deleteExtra(pk, event.pathParameters?.id ?? "");
       case "POST /docs":
-        return await generateDocuments(pk, session.workspace, body);
+        return await generateDocuments(pk, session.workspace, body, isMaster(session.username));
       case "DELETE /docs/{id}":
         await ddb.send(
           new DeleteCommand({

@@ -15,6 +15,8 @@ interface CvMakerProps {
   /** A resume or "about you" exists in //dashboard. */
   hasProfile: boolean;
   market: Market;
+  /** Only the owner picks a market; everyone else writes for LATAM / remote. */
+  canPickMarket: boolean;
   docs: GeneratedDocs[];
   extras: Extra[];
   focusId: string | null;
@@ -124,12 +126,14 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 function DocsResult({
   entry,
   market,
+  canPickMarket,
   generating,
   onRegenerate,
   onDelete,
 }: {
   entry: GeneratedDocs;
   market: Market;
+  canPickMarket: boolean;
   generating: string | null;
   onRegenerate: (withLetter: boolean) => void;
   onDelete: () => void;
@@ -144,7 +148,7 @@ function DocsResult({
             {" //"}
             {entry.company}
           </span>
-          {entry.market && (
+          {canPickMarket && entry.market && (
             <span className="match-detail"> {MARKET_LABELS[entry.market]}</span>
           )}
           {entry.lang && <span className="match-detail"> · {entry.lang}</span>}
@@ -190,7 +194,7 @@ function DocsResult({
                 <Dots />]
               </>
             ) : (
-              `[regenerate as ${MARKET_LABELS[market]}]`
+              canPickMarket ? `[regenerate as ${MARKET_LABELS[market]}]` : "[regenerate]"
             )}
           </button>
           <button type="button" className="ghost-btn" onClick={onDelete}>
@@ -308,8 +312,8 @@ function DocsResult({
 }
 
 const MESSAGES: { kind: Exclude<ExtraKind, "answer">; label: string; note: string; limit?: number }[] = [
-  { kind: "linkedin-short", label: "linkedin, short", note: "connection request note, up to 200 characters", limit: 200 },
-  { kind: "linkedin-medium", label: "linkedin, medium", note: "direct message or inmail, two or three short paragraphs" },
+  { kind: "linkedin-short", label: "linkedin, short", note: "sent with the connection request, up to 200 characters", limit: 200 },
+  { kind: "linkedin-medium", label: "linkedin, medium", note: "sent after they accept; attach your resume pdf" },
   { kind: "email", label: "e-mail", note: "application e-mail with subject line" },
 ];
 
@@ -353,6 +357,9 @@ function MessagesBlock({
   return (
     <section className="block">
       <h2 className="block-label">{"//messages"}</h2>
+      <p className="block-note">
+        no reply after 3 business days: one short follow-up, on a weekday, during their working hours.
+      </p>
       <div className="cv-list">
         {MESSAGES.map((m) => {
           const extra = extras.find((e) => e.kind === m.kind);
@@ -463,6 +470,7 @@ export function CvMaker({
   apps,
   hasProfile,
   market,
+  canPickMarket,
   docs,
   extras,
   focusId,
@@ -503,27 +511,29 @@ export function CvMaker({
         </section>
       )}
 
-      <section className="block">
-        <h2 className="block-label">{"//market"}</h2>
-        <div className="toggle" role="group" aria-label="Target market">
-          {MARKETS.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`toggle-option${m === market ? " active" : ""}`}
-              aria-pressed={m === market}
-              onClick={() => onMarketChange(m)}
-            >
-              {MARKET_LABELS[m]}
-            </button>
-          ))}
-        </div>
-        <p className="block-note toggle-note">
-          {market === "fin"
-            ? "finnish rules: work authorization, finnish level and location stated plainly in the closing paragraph, gaps named instead of hidden."
-            : "latam and remote rules: contractor terms, invoicing and timezone overlap in the closing paragraph, no visa section."}
-        </p>
-      </section>
+      {canPickMarket && (
+        <section className="block">
+          <h2 className="block-label">{"//market"}</h2>
+          <div className="toggle" role="group" aria-label="Target market">
+            {MARKETS.map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`toggle-option${m === market ? " active" : ""}`}
+                aria-pressed={m === market}
+                onClick={() => onMarketChange(m)}
+              >
+                {MARKET_LABELS[m]}
+              </button>
+            ))}
+          </div>
+          <p className="block-note toggle-note">
+            {market === "fin"
+              ? "finnish rules: work authorization, finnish level and location stated plainly in the closing paragraph, gaps named instead of hidden."
+              : "latam and remote rules: contractor terms, invoicing and timezone overlap in the closing paragraph, no visa section."}
+          </p>
+        </section>
+      )}
 
       <section className="block">
         <h2 className="block-label">{"//job"}</h2>
@@ -584,6 +594,7 @@ export function CvMaker({
               <DocsResult
                 entry={entry}
                 market={market}
+                canPickMarket={canPickMarket}
                 generating={generating}
                 onRegenerate={(withLetter) => onGenerate(entry.applicationId, withLetter)}
                 onDelete={() => onDeleteDocs(entry.applicationId)}
