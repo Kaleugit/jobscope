@@ -89,8 +89,39 @@ a:hover {
   max-width: 42ch;
 }
 
-.session-user {
+/* The name opens a small menu under it: how to use, accounts, sign out. */
+.user-menu {
+  position: relative;
+}
+.user-menu-btn {
   color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.user-menu-caret {
+  color: var(--muted);
+}
+.user-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 170px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  z-index: 20;
+}
+.user-menu-list a,
+.user-menu-list .ghost-btn {
+  padding: 4px 0;
+  font-size: 12px;
+  text-decoration: none;
+  text-align: left;
 }
 
 /* ── onboarding tour ────────────────────────────────────────────────── */
@@ -1050,6 +1081,10 @@ textarea {
   margin-top: 18px;
 }
 
+.about-body {
+  margin-top: 14px;
+}
+
 .disc-add {
   margin-top: 12px;
 }
@@ -1099,6 +1134,12 @@ textarea {
   font-size: 10px;
   font-style: italic;
   text-align: center;
+}
+.site-footer a {
+  color: var(--muted);
+}
+.site-footer a:hover {
+  color: var(--text);
 }
 
 /* ── mobile collapse ────────────────────────────────────────────────── */

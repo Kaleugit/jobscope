@@ -81,59 +81,82 @@ function AboutBlock({
     setSaved(ok);
   }
 
+  // Saving it empty deletes it on the server.
+  async function remove() {
+    if (!confirm("Delete what you wrote in about you?")) return;
+    setSaving(true);
+    const ok = await onSave("");
+    setSaving(false);
+    if (ok) {
+      setText("");
+      setFileName(undefined);
+      setSaved(false);
+    }
+  }
+
   const reads = [resumeSummary?.trim() && `from your resume:\n${resumeSummary.trim()}`, about?.content.trim() && `written by you:\n${about.content.trim()}`]
     .filter(Boolean)
     .join("\n\n");
 
   return (
     <section className="block">
-      <h2 className="block-label">
-        {"//about you"}
-        <span className="block-count"> (optional)</span>
-      </h2>
-      <p className="block-note">
-        what your resume does not say: contract model, timezone, projects, what not to claim. the ai reads it with
-        your resume, and it wins where they disagree.
-      </p>
-      <input ref={fileRef} type="file" accept=".md,.markdown,.txt" onChange={loadFile} hidden />
-      <div className="field">
-        <textarea
-          aria-label="about you"
-          rows={10}
-          maxLength={MAX_ABOUT}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setSaved(false);
-          }}
-        />
-      </div>
-      <div className="about-actions">
-        <button type="button" className="boxed-btn" onClick={save} disabled={saving || !dirty}>
-          {saving ? (
-            <>
-              saving
-              <Dots />
-            </>
-          ) : (
-            "save"
+      <details className="skills-drawer">
+        <summary>
+          <span className="drawer-marker" aria-hidden="true" />
+          {"//about you"}
+          <span className="block-count">{about ? ` (saved${about.fileName ? ` · ${about.fileName}` : ""})` : " (optional)"}</span>
+        </summary>
+        <div className="about-body">
+          <p className="block-note">
+            what your resume does not say: contract model, timezone, projects, what not to claim. the ai reads it with
+            your resume, and it wins where they disagree.
+          </p>
+          <input ref={fileRef} type="file" accept=".md,.markdown,.txt" onChange={loadFile} hidden />
+          <div className="field">
+            <textarea
+              aria-label="about you"
+              rows={10}
+              maxLength={MAX_ABOUT}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setSaved(false);
+              }}
+            />
+          </div>
+          <div className="about-actions">
+            <button type="button" className="boxed-btn" onClick={save} disabled={saving || !dirty}>
+              {saving ? (
+                <>
+                  saving
+                  <Dots />
+                </>
+              ) : (
+                "save"
+              )}
+            </button>
+            <button type="button" className="ghost-btn" onClick={() => fileRef.current?.click()}>
+              [load .md]
+            </button>
+            {about && (
+              <button type="button" className="ghost-btn" onClick={remove} disabled={saving}>
+                [delete]
+              </button>
+            )}
+            {fileName && <span className="block-note about-file">[file] {fileName}</span>}
+            {saved && !dirty && <span className="status-done">saved.</span>}
+          </div>
+          {reads && (
+            <details className="skills-drawer about-reads">
+              <summary>
+                <span className="drawer-marker" aria-hidden="true" />
+                what the ai reads about you
+              </summary>
+              <pre className="extra-text">{reads}</pre>
+            </details>
           )}
-        </button>
-        <button type="button" className="ghost-btn" onClick={() => fileRef.current?.click()}>
-          [load .md]
-        </button>
-        {fileName && <span className="block-note about-file">[file] {fileName}</span>}
-        {saved && !dirty && <span className="status-done">saved.</span>}
-      </div>
-      {reads && (
-        <details className="skills-drawer about-reads">
-          <summary>
-            <span className="drawer-marker" aria-hidden="true" />
-            what the ai reads about you
-          </summary>
-          <pre className="extra-text">{reads}</pre>
-        </details>
-      )}
+        </div>
+      </details>
     </section>
   );
 }
@@ -154,10 +177,6 @@ export function Home({
     <>
       <section className="block">
         <h2 className="block-label">{"//your resume"}</h2>
-        <p className="block-note">
-          the one place for it: the skill gap, <a href="#/discovery">{"//discovery"}</a> and{" "}
-          <a href="#/cv-maker">{"//cv-maker"}</a> all read it.
-        </p>
         <input
           ref={fileInputRef}
           type="file"

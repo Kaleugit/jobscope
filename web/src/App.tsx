@@ -33,6 +33,17 @@ import { Dev } from "./pages/Dev";
 import { Discovery } from "./pages/Discovery";
 import { Onboarding, shouldOnboard } from "./Onboarding";
 
+function Footer() {
+  return (
+    <footer className="site-footer">
+      developed by Kaleu.dev ® 2026 ·{" "}
+      <a href="https://github.com/Kaleugit/jobscope" target="_blank" rel="noreferrer">
+        github
+      </a>
+    </footer>
+  );
+}
+
 export default function App() {
   const route = useRoute();
   const [session, setSession] = useState(() => loadSession());
@@ -275,7 +286,7 @@ export default function App() {
             setShowTour(shouldOnboard(next.username));
           }}
         />
-        <footer className="site-footer">developed by Kaleu.dev ® 2026</footer>
+        <Footer />
       </div>
     );
   }
@@ -370,7 +381,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="site-footer">developed by Kaleu.dev ® 2026</footer>
+      <Footer />
     </div>
   );
 }
